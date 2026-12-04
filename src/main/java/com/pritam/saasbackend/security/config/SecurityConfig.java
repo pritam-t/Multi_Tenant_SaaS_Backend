@@ -1,0 +1,90 @@
+package com.pritam.saasbackend.security.config;
+
+import com.pritam.saasbackend.platformuser.persistence.PlatformUserRepository;
+import com.pritam.saasbackend.security.jwt.JwtAccessDeniedHandler;
+import com.pritam.saasbackend.security.jwt.JwtAuthenticationEntryPoint;
+import com.pritam.saasbackend.security.jwt.JwtService;
+import com.pritam.saasbackend.security.platform.PlatformJwtAuthenticationFilter;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+
+/**
+ * One chain per realm, plus a deny-all fallback (spec 8.3).
+ * <ul>
+ *   <li>{@code /platform/**}: platform tokens only; everything except login needs {@code ROLE_SUPER_ADMIN}.</li>
+ *   <li>{@code /t/**}: tenant chain, added in Phase 5.</li>
+ *   <li>Anything else: denied, so a new endpoint is never public by accident.</li>
+ * </ul>
+ */
+@Configuration
+public class SecurityConfig {
+
+    private final JwtAuthenticationEntryPoint authenticationEntryPoint;
+    private final JwtAccessDeniedHandler accessDeniedHandler;
+
+    public SecurityConfig(
+            JwtAuthenticationEntryPoint authenticationEntryPoint,
+            JwtAccessDeniedHandler accessDeniedHandler
+    ) {
+        this.authenticationEntryPoint = authenticationEntryPoint;
+        this.accessDeniedHandler = accessDeniedHandler;
+    }
+
+    @Bean
+    @Order(1)
+    public SecurityFilterChain platformSecurityFilterChain(
+            HttpSecurity http,
+            JwtService jwtService,
+            PlatformUserRepository platformUserRepository
+    ) throws Exception {
+
+        // Created here, not as a bean, so it is never registered as a global servlet filter.
+        PlatformJwtAuthenticationFilter platformJwtFilter =
+                new PlatformJwtAuthenticationFilter(jwtService, platformUserRepository, authenticationEntryPoint);
+
+        statelessApi(http)
+                .securityMatcher("/platform/**")
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.POST, "/platform/auth/login").permitAll()
+                        .anyRequest().hasRole("SUPER_ADMIN")
+                )
+                .addFilterBefore(platformJwtFilter, UsernamePasswordAuthenticationFilter.class);
+
+        return http.build();
+    }
+
+    @Bean
+    @Order(Ordered.LOWEST_PRECEDENCE)
+    public SecurityFilterChain fallbackSecurityFilterChain(HttpSecurity http) throws Exception {
+
+        statelessApi(http)
+                .authorizeHttpRequests(auth -> auth
+                        // Error dispatches must keep their real status instead of becoming 401.
+                        .requestMatchers("/error").permitAll()
+                        .anyRequest().denyAll()
+                );
+
+        return http.build();
+    }
+
+    private HttpSecurity statelessApi(HttpSecurity http) throws Exception {
+        return http
+                .csrf(AbstractHttpConfigurer::disable)
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .formLogin(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .exceptionHandling(exception -> exception
+                        .authenticationEntryPoint(authenticationEntryPoint)
+                        .accessDeniedHandler(accessDeniedHandler)
+                );
+    }
+}

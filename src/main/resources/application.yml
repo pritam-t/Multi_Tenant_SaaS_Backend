@@ -1,0 +1,40 @@
+spring:
+  application:
+    name: saas-backend
+
+  # Authentication is JWT only. Without this, Boot creates an unused in-memory user
+  # and logs its generated password.
+  autoconfigure:
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/saas_backend
+    username: postgres
+    password: ${DB_PASSWORD}
+
+  flyway:
+    locations: classpath:db/migration/public
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+
+# First platform SUPER_ADMIN (spec 17, Q10). Used only while public.platform_users is empty;
+# unset both variables after the first successful boot.
+bootstrap:
+  admin:
+    email: ${BOOTSTRAP_ADMIN_EMAIL:}
+    password: ${BOOTSTRAP_ADMIN_PASSWORD:}
+
+security:
+  jwt:
+    issuer: saas-backend
+    access-token-ttl: 15m
+    # Two different keys: a tenant token can never verify on /platform/** (spec 8.2).
+    platform-secret: ${JWT_PLATFORM_SECRET}
+    tenant-secret: ${JWT_TENANT_SECRET}
