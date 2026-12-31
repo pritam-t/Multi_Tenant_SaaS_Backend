@@ -1,12 +1,11 @@
 # PROJECT SPEC — Multi-Tenant SaaS Backend (Spring Boot)
 
-> Handoff document for Claude Code. Baseline date: **2 October 2026**.
+> Design document. Baseline date: **2 October 2026**.
 > Owner: Pritam (3rd-year Computer Engineering student). This is the **highlight resume project** for backend internship applications, so correctness, security and explainability matter more than feature count.
-> Suggested location in the repo: `docs/PROJECT_SPEC.md`, referenced from `CLAUDE.md` with `@docs/PROJECT_SPEC.md`.
 
 ---
 
-## 0. How to use this document (agent operating rules)
+## 0. How to use this document (working rules)
 
 Read this whole file first. Then inspect the repository (`pom.xml`, `src/main/resources/db/migration`, existing packages, tests) **before changing anything**, and report any place where this document and the repo disagree. The repo is the truth about what exists; this document is the truth about intent.
 
@@ -14,7 +13,7 @@ Read this whole file first. Then inspect the repository (`pom.xml`, `src/main/re
 
 Every decision in this document carries one label:
 
-| Label | Meaning | What the agent does |
+| Label | Meaning | What to do |
 |---|---|---|
 | **LOCKED** | Decided by the owner in the current design doc. | Do not change. If it blocks you, stop and ask. |
 | **PROPOSED** | Recommended by an engineering review of the design. Treat as approved defaults. | Implement as written. If it conflicts with the repo or proves wrong, stop, explain, and ask. |
@@ -388,7 +387,7 @@ Tenant `name` uniqueness may be dropped (slug is the identifier). Tests currentl
 
 ## 10. What the original blueprint had (and what to do with it)
 
-The owner's original 5-week blueprint planned a different stack and scope. The current design intentionally changed several decisions. This section prevents the agent from either re-adding things blindly or forgetting valuable ones.
+The owner's original 5-week blueprint planned a different stack and scope. The current design intentionally changed several decisions. This section prevents either re-adding things blindly or forgetting valuable ones.
 
 | Original blueprint item | Current design status | Recommendation |
 |---|---|---|
@@ -558,7 +557,7 @@ Why schema-per-tenant (and the trade-offs vs. database-per-tenant and shared-sch
 
 ---
 
-## 16. Progress checklist (agent: update after each phase)
+## 16. Progress checklist (update after each phase)
 
 - [x] Phase 0: reconcile doc with repo (discrepancies in 6 and 6.3; section 2 corrected)
 - [x] Phase 1: green baseline (15/15: original 10 + empty-DB schema test), validate mode, Testcontainers
@@ -579,7 +578,7 @@ Why schema-per-tenant (and the trade-offs vs. database-per-tenant and shared-sch
 
 ---
 
-## 17. Open questions (agent must ask the owner; record answers here)
+## 17. Open questions (decided by the owner; answers recorded here)
 
 | # | Question | Default if the owner says "your call" | Answer |
 |---|---|---|---|
@@ -593,17 +592,4 @@ Why schema-per-tenant (and the trade-offs vs. database-per-tenant and shared-sch
 | Q8 | Implement the audit hash chain (true tamper-evidence), or only append-only? | Append-only first, hash chain optional | **Append-only only** (owner, 31 Dec 2026); no hash chain, so never claim "tamper-evident" |
 | Q9 | Build tenant-level audit viewing (`/t/audit`) or platform-only? | Platform-only first | **Platform-only** (`/platform/audit`) (owner, 31 Dec 2026) |
 | Q10 | How is the first platform SUPER_ADMIN created in a real deployment: env-driven startup runner (creates the user if none exists), or a documented SQL/CLI script? | Startup runner reading env vars, no-op once a user exists | **Env-variable bootstrap** (owner, 2 Oct 2026): `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD`, used only while `public.platform_users` has no rows; `@ValidPassword` + BCrypt, never logged; SYSTEM audit `PLATFORM_USER_CREATED`; unset the variables after the first successful boot. Flyway seeding and a public setup endpoint are rejected. Implemented in `PlatformAdminBootstrap` |
-| Q11 | Learning mode: who writes the core pieces (CLAUDE.md list) for v1.0.0? | Owner, step by step | **Not applied to v1.0.0; the owner delegated the design decisions and reviews afterwards** (owner, 31 Dec 2026). Also out of scope for v1.0.0: OpenAPI docs |
-
----
-
-## 18. Kickoff prompt (paste into Claude Code)
-
-```
-Read docs/PROJECT_SPEC.md completely. Then inspect the repository (pom.xml, db/migration,
-packages, tests) and give me a short discrepancy list between the spec and the repo (Phase 0).
-Do not change code yet. After I confirm, execute Phase 1 only: reconcile public.tenants with the
-Tenant entity via a new Flyway migration, switch to ddl-auto=validate and open-in-view=false,
-add Testcontainers PostgreSQL, and get all tests green. Follow the operating rules in section 0.
-Stop at the end of the phase, update the checklist in section 16, and summarize what changed.
-```
+| Q11 | Learning mode: who writes the core pieces for v1.0.0? | Owner, step by step | **Not applied to v1.0.0; the owner delegated the design decisions and reviews afterwards** (owner, 31 Dec 2026). Also out of scope for v1.0.0: OpenAPI docs |
