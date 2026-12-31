@@ -5,6 +5,7 @@ import com.pritam.saasbackend.platformuser.domain.PlatformUserStatus;
 import com.pritam.saasbackend.platformuser.persistence.PlatformUserRepository;
 import com.pritam.saasbackend.security.jwt.AccessTokenClaims;
 import com.pritam.saasbackend.security.jwt.JwtService;
+import com.pritam.saasbackend.security.jwt.TokenCutoff;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -75,6 +76,10 @@ public class PlatformJwtAuthenticationFilter extends OncePerRequestFilter {
             PlatformUser user = platformUserRepository.findById(claims.userId())
                     .filter(found -> found.getStatus() == PlatformUserStatus.ACTIVE)
                     .orElseThrow(() -> new BadCredentialsException("Unknown or inactive platform user"));
+
+            if (TokenCutoff.isRevoked(claims, user.getTokensValidAfter())) {
+                throw new BadCredentialsException("Token was issued before tokens_valid_after");
+            }
 
             UsernamePasswordAuthenticationToken authentication = UsernamePasswordAuthenticationToken.authenticated(
                     new PlatformPrincipal(user.getId(), user.getEmail()),

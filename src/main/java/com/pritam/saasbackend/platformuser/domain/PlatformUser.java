@@ -1,5 +1,6 @@
 package com.pritam.saasbackend.platformuser.domain;
 
+import com.pritam.saasbackend.security.jwt.TokenCutoff;
 import jakarta.persistence.*;
 
 import java.time.OffsetDateTime;
@@ -26,6 +27,10 @@ public class PlatformUser {
     @Enumerated(EnumType.STRING)
     @Column(name = "platform_role", nullable = false, length = 30)
     private PlatformRole platformRole;
+
+    // Access tokens issued before this are rejected; null means none were ever revoked.
+    @Column(name = "tokens_valid_after")
+    private OffsetDateTime tokensValidAfter;
 
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
@@ -54,6 +59,12 @@ public class PlatformUser {
         this.updatedAt = updatedAt;
     }
 
+    /** Rejects every access token issued so far. Refresh tokens are handled separately. */
+    public void invalidateAccessTokens() {
+        this.tokensValidAfter = TokenCutoff.next(tokensValidAfter);
+        this.updatedAt = OffsetDateTime.now();
+    }
+
     public UUID getId() {
         return id;
     }
@@ -72,6 +83,10 @@ public class PlatformUser {
 
     public PlatformRole getPlatformRole() {
         return platformRole;
+    }
+
+    public OffsetDateTime getTokensValidAfter() {
+        return tokensValidAfter;
     }
 
     public OffsetDateTime getCreatedAt() {

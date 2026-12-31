@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
+import java.time.OffsetDateTime;
 import java.util.Date;
 import java.util.Objects;
 import java.util.UUID;
@@ -50,12 +50,22 @@ public class JwtService {
     }
 
     public String issuePlatformAccessToken(UUID userId) {
-        return issue(userId, TokenType.PLATFORM, null, platformKey, PLATFORM_AUDIENCE);
+        return issuePlatformAccessToken(userId, null);
+    }
+
+    /** @param tokensValidAfter the user's revocation cutoff, or null (see {@link TokenCutoff}) */
+    public String issuePlatformAccessToken(UUID userId, OffsetDateTime tokensValidAfter) {
+        return issue(userId, TokenType.PLATFORM, null, platformKey, PLATFORM_AUDIENCE, tokensValidAfter);
     }
 
     public String issueTenantAccessToken(UUID userId, UUID tenantId) {
+        return issueTenantAccessToken(userId, tenantId, null);
+    }
+
+    /** @param tokensValidAfter the user's revocation cutoff, or null (see {@link TokenCutoff}) */
+    public String issueTenantAccessToken(UUID userId, UUID tenantId, OffsetDateTime tokensValidAfter) {
         Objects.requireNonNull(tenantId, "tenantId is required for a tenant token");
-        return issue(userId, TokenType.TENANT, tenantId, tenantKey, TENANT_AUDIENCE);
+        return issue(userId, TokenType.TENANT, tenantId, tenantKey, TENANT_AUDIENCE, tokensValidAfter);
     }
 
     /** @throws io.jsonwebtoken.JwtException if the token is not a valid platform access token */
@@ -74,11 +84,13 @@ public class JwtService {
         return toAccessTokenClaims(claims, TokenType.TENANT, tenantId);
     }
 
-    private String issue(UUID userId, TokenType type, UUID tenantId, SecretKey key, String audience) {
+    private String issue(
+            UUID userId, TokenType type, UUID tenantId, SecretKey key, String audience, OffsetDateTime tokensValidAfter
+    ) {
         Objects.requireNonNull(userId, "userId is required");
 
         // JWT timestamps are whole seconds.
-        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        Instant now = TokenCutoff.issuedAt(tokensValidAfter);
         Instant expiration = now.plus(jwtProperties.accessTokenTtl());
 
         var builder = Jwts.builder()

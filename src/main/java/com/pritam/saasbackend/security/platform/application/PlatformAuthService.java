@@ -10,99 +10,67 @@ import com.pritam.saasbackend.platformuser.application.PlatformUserService;
 import com.pritam.saasbackend.platformuser.domain.PlatformUser;
 import com.pritam.saasbackend.platformuser.domain.PlatformUserStatus;
 import com.pritam.saasbackend.platformuser.persistence.PlatformUserRepository;
-import com.pritam.saasbackend.security.jwt.JwtProperties;
-import com.pritam.saasbackend.security.jwt.JwtService;
+import com.pritam.saasbackend.security.password.PasswordVerifier;
 import com.pritam.saasbackend.security.platform.api.dto.PlatformLoginRequest;
-import com.pritam.saasbackend.security.platform.api.dto.PlatformLoginResponse;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import com.pritam.saasbackend.security.session.api.dto.TokenResponse;
+import com.pritam.saasbackend.security.session.application.SessionService;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
  * Platform login (spec 11): one generic error for every failure, the same BCrypt cost
  * whether or not the account exists, and an audit entry for every attempt.
+ * <p>
+ * Deliberately not {@code @Transactional}: BCrypt is slow by design, and a transaction would
+ * hold a pool connection during it and then need a second one for the failure audit. A few
+ * parallel failed logins could then exhaust the pool.
  */
 @Service
 public class PlatformAuthService {
 
-    /** BCrypt only reads the first 72 bytes; longer passwords are never accepted. */
-    private static final int MAX_BCRYPT_BYTES = 72;
-
     private final PlatformUserRepository platformUserRepository;
-    private final PasswordEncoder passwordEncoder;
-    private final JwtService jwtService;
-    private final JwtProperties jwtProperties;
+    private final PasswordVerifier passwordVerifier;
+    private final SessionService sessionService;
     private final AuditService auditService;
-
-    /**
-     * Compared against when the email is unknown, so that path costs one BCrypt check
-     * like the others. Encoded at startup with the real encoder: same algorithm and cost.
-     */
-    private final String dummyHash;
 
     public PlatformAuthService(
             PlatformUserRepository platformUserRepository,
-            PasswordEncoder passwordEncoder,
-            JwtService jwtService,
-            JwtProperties jwtProperties,
+            PasswordVerifier passwordVerifier,
+            SessionService sessionService,
             AuditService auditService
     ) {
         this.platformUserRepository = platformUserRepository;
-        this.passwordEncoder = passwordEncoder;
-        this.jwtService = jwtService;
-        this.jwtProperties = jwtProperties;
+        this.passwordVerifier = passwordVerifier;
+        this.sessionService = sessionService;
         this.auditService = auditService;
-        this.dummyHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
-    @Transactional
-    public PlatformLoginResponse login(PlatformLoginRequest request) {
+    public TokenResponse login(PlatformLoginRequest request) {
         String email = PlatformUserService.normalizeEmail(request.email());
-        Optional<PlatformUser> found = platformUserRepository.findByEmailIgnoringCase(email);
+        PlatformUser user = platformUserRepository.findByEmailIgnoringCase(email).orElse(null);
 
-        if (found.isEmpty()) {
-            passwordMatches(request.password(), dummyHash);
+        boolean passwordMatches =
+                passwordVerifier.matches(request.password(), user == null ? null : user.getPasswordHash());
+
+        if (user == null) {
             throw failure(null, email, FailureReason.UNKNOWN_EMAIL);
         }
-
-        PlatformUser user = found.get();
-
-        // Status is checked only after the hash comparison: a disabled account costs the
-        // same and gets the same answer as a wrong password.
-        if (!passwordMatches(request.password(), user.getPasswordHash())) {
+        if (!passwordMatches) {
             throw failure(user.getId(), email, FailureReason.BAD_PASSWORD);
         }
+        // Checked only after the hash comparison: a disabled account costs the same and gets
+        // the same answer as a wrong password.
         if (user.getStatus() != PlatformUserStatus.ACTIVE) {
             throw failure(user.getId(), email, FailureReason.DISABLED);
         }
 
-        String accessToken = jwtService.issuePlatformAccessToken(user.getId());
-
-        auditService.record(new AuditEvent(
-                ActorType.PLATFORM_USER, user.getId(), user.getEmail(), null,
-                AuditAction.PLATFORM_LOGIN_SUCCESS, null, null, null, null));
-
-        return PlatformLoginResponse.bearer(accessToken, jwtProperties.accessTokenTtl().toSeconds());
+        return sessionService.startPlatformSession(user)
+                .orElseThrow(() -> failure(user.getId(), email, FailureReason.ACCOUNT_CHANGED));
     }
 
-    private boolean passwordMatches(String rawPassword, String hash) {
-        if (rawPassword.getBytes(StandardCharsets.UTF_8).length > MAX_BCRYPT_BYTES) {
-            // Same cost as a real check, never a match (and no encoder exception).
-            passwordEncoder.matches("", dummyHash);
-            return false;
-        }
-        return passwordEncoder.matches(rawPassword, hash);
-    }
-
-    /**
-     * The reason goes to the audit log only; the client always sees INVALID_CREDENTIALS.
-     * Recorded independently: the login transaction rolls back when the exception leaves it.
-     */
+    /** The reason goes to the audit log only; the client always sees INVALID_CREDENTIALS. */
     private ApiException failure(UUID userId, String email, FailureReason reason) {
         auditService.recordIndependently(new AuditEvent(
                 ActorType.PLATFORM_USER, userId, email, null,
@@ -114,6 +82,7 @@ public class PlatformAuthService {
     private enum FailureReason {
         UNKNOWN_EMAIL,
         BAD_PASSWORD,
-        DISABLED
+        DISABLED,
+        ACCOUNT_CHANGED
     }
 }

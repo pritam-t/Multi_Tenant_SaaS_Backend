@@ -32,6 +32,9 @@ bootstrap:
     password: ${BOOTSTRAP_ADMIN_PASSWORD:}
 
 security:
+  refresh-token:
+    # One login lasts this long at most; refreshing never extends it.
+    ttl: 7d
   jwt:
     issuer: saas-backend
     access-token-ttl: 15m

@@ -21,6 +21,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * <ul>
  *   <li>{@code /platform/**}: platform tokens only; everything except login needs {@code ROLE_SUPER_ADMIN}.</li>
  *   <li>{@code /t/**}: tenant chain, added in Phase 5.</li>
+ *   <li>{@code /auth/refresh}: public for both realms; the refresh token is the credential.</li>
  *   <li>Anything else: denied, so a new endpoint is never public by accident.</li>
  * </ul>
  */
@@ -57,6 +58,20 @@ public class SecurityConfig {
                         .anyRequest().hasRole("SUPER_ADMIN")
                 )
                 .addFilterBefore(platformJwtFilter, UsernamePasswordAuthenticationFilter.class);
+
+        return http.build();
+    }
+
+    @Bean
+    @Order(3)
+    public SecurityFilterChain refreshSecurityFilterChain(HttpSecurity http) throws Exception {
+
+        statelessApi(http)
+                .securityMatcher("/auth/refresh")
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.POST, "/auth/refresh").permitAll()
+                        .anyRequest().denyAll()
+                );
 
         return http.build();
     }

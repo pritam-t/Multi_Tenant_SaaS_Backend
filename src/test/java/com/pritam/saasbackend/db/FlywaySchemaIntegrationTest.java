@@ -129,7 +129,8 @@ class FlywaySchemaIntegrationTest {
                         tuple("status", "character varying", 30, "NO"),
                         tuple("created_at", "timestamp with time zone", null, "NO"),
                         tuple("updated_at", "timestamp with time zone", null, "NO"),
-                        tuple("platform_role", "character varying", 30, "NO"));
+                        tuple("platform_role", "character varying", 30, "NO"),
+                        tuple("tokens_valid_after", "timestamp with time zone", null, "YES"));
     }
 
     @Test
