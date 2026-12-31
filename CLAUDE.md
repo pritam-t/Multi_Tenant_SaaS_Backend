@@ -9,18 +9,18 @@ and the sections that phase touches. The repo is the truth about what exists; th
 
 ## Stack (verify in Phase 0)
 Java 25, Spring Boot 4.1.x, Spring Data JPA / Hibernate 7, PostgreSQL 18, Flyway, Spring Security + JWT, BCrypt, Maven,
-JUnit + Testcontainers (PostgreSQL). Planned: Caffeine, Bucket4j, Docker Compose. Not planned: Redis, OAuth, microservices.
+JUnit + Testcontainers (PostgreSQL), Caffeine, Bucket4j, Actuator, Docker Compose. Not planned: Redis, OAuth, microservices.
 
 ## Commands
 - Full build + tests: `./mvnw verify`
 - One test class: `./mvnw -Dtest=ClassName test`
-- Run app: `./mvnw spring-boot:run` (needs env vars, see `.env.example`)
+- Run app: `./mvnw spring-boot:run` (needs env vars, see `.env.example`), or everything in Docker: `docker compose up --build`
 - Integration tests use Testcontainers, so Docker must be running.
 
 ## Package layout
 Base package `com.pritam.saasbackend`, organised by capability:
 `common`, `tenant`, `platformuser`, `permission`, `tenantuser`, `role`, `audit`, `security` (`jwt`, chains, filters, refresh tokens), `ratelimit`, `config`.
-Platform login lives in `security.platform` (the pre-spec `auth` package was removed in Phase 3a); Phase 5 mirrors it as `security.tenant`.
+Platform login lives in `security.platform`, tenant login in `security.tenant`, refresh tokens and logout in `security.session`.
 Migrations: `src/main/resources/db/migration/public/` and `.../tenant/` (separate locations; never reuse a version number across them).
 
 ## Hard rules (never break; ask if blocked)
