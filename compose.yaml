@@ -20,7 +20,7 @@ services:
 
   app:
     build: .
-    image: ${APP_IMAGE:-saas-backend:1.0.0}
+    image: ${APP_IMAGE:-saas-backend:1.1.0}
     depends_on:
       db:
         condition: service_healthy

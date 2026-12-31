@@ -10,7 +10,7 @@
 	</parent>
 	<groupId>com.pritam</groupId>
 	<artifactId>saas-backend</artifactId>
-	<version>1.0.0</version>
+	<version>1.1.0</version>
 	<name>saas-backend</name>
 	<description>Multi-tenant SaaS backend with one PostgreSQL schema per tenant</description>
 	<properties>

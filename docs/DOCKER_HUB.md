@@ -2,9 +2,9 @@
 
 Many companies (tenants) share one application and one PostgreSQL database, but each company's data
 lives in its own database schema. Includes tenant provisioning, login with rotating refresh tokens,
-roles and permissions, an append-only audit log and login rate limiting.
+roles and permissions, an append-only audit log and rate limits per tenant and for logins.
 
-**Java 25 · Spring Boot 4.1 · PostgreSQL 18 · 313 automated tests**
+**Java 25 · Spring Boot 4.1 · PostgreSQL 18 · 321 automated tests**
 
 Source code and design: https://github.com/pritam-t/Multi_Tenant_SaaS_Backend
 
@@ -40,7 +40,10 @@ Port 8080 already in use? Set `APP_PORT` to another port. To remove everything:
 
 ## Tags
 
-- `1.0.0`, `latest`: `linux/amd64` and `linux/arm64`
+- `1.1.0`, `latest`: adds a request limit per tenant
+- `1.0.0`: first release
+
+All tags support `linux/amd64` and `linux/arm64`.
 
 The container runs as a non-root user on a read-only file system. The setup below is a local demo and
 can be reached only from your own computer.
@@ -57,7 +60,7 @@ name: saas-backend-demo
 services:
   # Runs once: creates random keys and passwords, so none are published or shared between users.
   secrets:
-    image: pritam2005/saas-backend:1.0.0
+    image: pritam2005/saas-backend:1.1.0
     user: root
     network_mode: none
     healthcheck:
@@ -94,7 +97,7 @@ services:
       retries: 20
 
   app:
-    image: pritam2005/saas-backend:1.0.0
+    image: pritam2005/saas-backend:1.1.0
     depends_on:
       db:
         condition: service_healthy

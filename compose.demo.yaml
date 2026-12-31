@@ -7,7 +7,7 @@ name: saas-backend-demo
 services:
   # Runs once: creates random keys and passwords, so none are published or shared between users.
   secrets:
-    image: pritam2005/saas-backend:1.0.0
+    image: pritam2005/saas-backend:1.1.0
     user: root
     network_mode: none
     healthcheck:
@@ -44,7 +44,7 @@ services:
       retries: 20
 
   app:
-    image: pritam2005/saas-backend:1.0.0
+    image: pritam2005/saas-backend:1.1.0
     depends_on:
       db:
         condition: service_healthy
