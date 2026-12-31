@@ -10,22 +10,9 @@
 	</parent>
 	<groupId>com.pritam</groupId>
 	<artifactId>saas-backend</artifactId>
-	<version>0.0.1-SNAPSHOT</version>
-	<name/>
-	<description/>
-	<url/>
-	<licenses>
-		<license/>
-	</licenses>
-	<developers>
-		<developer/>
-	</developers>
-	<scm>
-		<connection/>
-		<developerConnection/>
-		<tag/>
-		<url/>
-	</scm>
+	<version>1.0.0</version>
+	<name>saas-backend</name>
+	<description>Multi-tenant SaaS backend with one PostgreSQL schema per tenant</description>
 	<properties>
 		<java.version>25</java.version>
 	</properties>

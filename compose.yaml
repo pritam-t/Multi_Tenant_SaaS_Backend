@@ -1,0 +1,45 @@
+# Whole system with one command: docker compose up --build
+# Needs a .env file next to this one; see .env.example.
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: saas_backend
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    volumes:
+      # postgres:18 keeps its data in a version-specific folder below this path.
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: during first-time setup the server only listens on a socket and is not ready yet.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "saas_backend"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    # No published port: only the app can reach the database.
+
+  app:
+    build: .
+    image: ${APP_IMAGE:-saas-backend:1.0.0}
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/saas_backend
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      JWT_PLATFORM_SECRET: ${JWT_PLATFORM_SECRET:?set JWT_PLATFORM_SECRET in .env}
+      JWT_TENANT_SECRET: ${JWT_TENANT_SECRET:?set JWT_TENANT_SECRET in .env}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+volumes:
+  db-data:
