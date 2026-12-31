@@ -37,7 +37,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class TenantIsolationIntegrationTest {
 
     private static final int THREADS = 8;
-    private static final int REQUESTS_PER_THREAD = 60;
+    /** 640 requests in total: 480 from the two tenants, and every fourth one without a token. */
+    private static final int REQUESTS_PER_THREAD = 80;
 
     @Autowired
     private TestApi api;
