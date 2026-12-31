@@ -167,9 +167,11 @@ Default roles seeded into every new tenant: `TENANT_ADMIN` (all tenant permissio
 
 Proposed event catalog: `PLATFORM_LOGIN_SUCCESS/FAILURE`, `PLATFORM_USER_CREATED` (added in Phase 3a for the bootstrap), `TENANT_USER_LOGIN_SUCCESS/FAILURE`, `TENANT_CREATED`, `TENANT_PROVISIONING_FAILED`, `TENANT_SUSPENDED`, `TENANT_ACTIVATED`, `USER_CREATED`, `USER_DELETED`, `USER_DISABLED`, `ROLE_CREATED`, `ROLE_UPDATED`, `ROLE_DELETED`, `ROLE_ASSIGNED`, `ROLE_REVOKED`, `TOKEN_REFRESH_REUSE_DETECTED`, `CROSS_TENANT_ACCESS`, `LOGOUT`.
 
-### 4.6 `public.refresh_tokens` (PROPOSED)
+### 4.6 `public.refresh_tokens` (implemented in Phase 3b, V6)
 
 `id`, `subject_type` (PLATFORM/TENANT), `subject_id`, `tenant_id NULL`, `token_hash` (SHA-256 of an opaque 256-bit random token; never store the raw token), `family_id`, `expires_at`, `revoked_at`, `replaced_by`, `created_at`. Index on `token_hash`.
+
+Implementation notes: every rotation copies `expires_at`, so one login lasts at most the refresh TTL (7 days). The user row is locked for every session change, which serializes parallel refreshes. A reused token whose family is already dead is rejected without a second alarm. Reuse also moves `tokens_valid_after`, which ends live access tokens. Expired rows are deleted hourly.
 
 ---
 
@@ -249,7 +251,7 @@ Found while reconciling this document with the repo. Deliberately **not** change
 | jjwt 0.12.6 refuses `parser().sig().clear()`, so the HS256 pin is an explicit header check after verification | Keep; revisit on a jjwt upgrade |
 | A tenant user's `/t/**` chain, `tokens_valid_after`, refresh tokens and logout do not exist yet | Phase 3b (refresh, logout, `tokens_valid_after`), Phase 5 (`/t/**` chain) |
 | Exceptions thrown by filters other than the security entry point / access-denied handler still get Spring Boot's default `/error` body, not `ApiError` | Phase 8 (API contract polish): custom `ErrorController` if any such filter is added (proposed) |
-| `AuditService.recordIndependently` (`REQUIRES_NEW`) holds a second pool connection while the caller's is open | Phase 5: keep in mind for the pool-of-2 isolation test |
+| ~~`AuditService.recordIndependently` (`REQUIRES_NEW`) holds a second pool connection while the caller's is open~~ | **Fixed in Phase 3b:** parallel failed logins really did exhaust the pool (reproduced: 8 of 8 returned 500 on a pool of 2). Login no longer opens a transaction around BCrypt |
 | Hibernate's JSON format mapper for `audit_log.details` is not pinned (Jackson 2 from `jjwt-jackson` and Jackson 3 from Boot are both on the classpath); the JSONB round-trip test passes | Pin `hibernate.type.json_format_mapper` only if the round-trip test ever breaks |
 | `POST /api/tenants` with a duplicate slug throws `IllegalArgumentException`, which now returns a clean 500 `INTERNAL_ERROR` | Phase 4: replaced by `/platform/tenants` with a 409 domain code |
 
@@ -333,6 +335,7 @@ On failure at steps 3-5: set `PROVISIONING_FAILED`, store the error text, audit 
 - Short-lived access tokens (15 min).
 - **Refresh tokens**: opaque, stored hashed in `public.refresh_tokens`, rotated on every use, with **reuse detection** (reusing a rotated token revokes the whole family and audits it).
 - `tokens_valid_after` per user (platform and tenant): a token whose `iat` is earlier than this value is rejected. Updated on password change, role change, user disable/delete.
+- Implemented in Phase 3b as `TokenCutoff`: `iat` has whole-second precision, so the cutoff is the next whole second and a token issued right after a revocation gets the cutoff as its `iat`. Revocation is exact, with no one-second window.
 - Logout revokes the refresh-token family. The access token stays valid until it expires (at most 15 min); document this trade-off. An optional in-memory `jti` denylist can shorten that window.
 - **Caffeine** caches with short TTL (30-60 s) and explicit eviction on change: tenant registry (slug and id lookup, status) and per-user `(tenantId, userId) -> permission set` and `tokens_valid_after`. Caveat: with more than one app instance these caches are not shared; document it, and introduce Redis only if multi-instance deployment becomes a goal.
 
@@ -545,9 +548,9 @@ Why schema-per-tenant (and the trade-offs vs. database-per-tenant and shared-sch
 - [x] Phase 0: reconcile doc with repo (discrepancies in 6 and 6.3; section 2 corrected)
 - [x] Phase 1: green baseline (15/15: original 10 + empty-DB schema test), validate mode, Testcontainers
 - [x] Phase 2: error model, DTO conventions, audit interface (74/74 tests)
-- [ ] Phase 3: platform auth, JWT claims, refresh tokens
+- [x] Phase 3: platform auth, JWT claims, refresh tokens
   - [x] 3a: platform_users V5, platform login + audit, final JWT claims, separate keys/audiences, `/platform/**` chain + deny-all fallback, tenant token rejected, env bootstrap of the first SUPER_ADMIN (Q10) (131/131 tests; manual end-to-end run on a fresh PostgreSQL 18)
-  - [ ] 3b: refresh tokens (rotation, reuse detection), logout, `tokens_valid_after`
+  - [x] 3b: refresh tokens (rotation, reuse detection), logout, `tokens_valid_after` (155/155 tests)
 - [ ] Phase 4: tenant provisioning and tenant migrations
 - [ ] Phase 5: tenant context, Hibernate multi-tenancy, isolation proof
 - [ ] Phase 6: tenant users, roles, permissions, RBAC
@@ -562,16 +565,17 @@ Why schema-per-tenant (and the trade-offs vs. database-per-tenant and shared-sch
 
 | # | Question | Default if the owner says "your call" | Answer |
 |---|---|---|---|
-| Q1 | Deploy a public demo (Railway or another host), or keep it local-only? | Deploy in Phase 10 | OPEN |
+| Q1 | Deploy a public demo (Railway or another host), or keep it local-only? | Deploy in Phase 10 | **Local-only for v1.0.0** (owner, 31 Dec 2026): Docker Compose; public deployment can follow later |
 | Q2 | Platform user login identity: email or username? | Email | **Email** (owner, 2 Oct 2026, Phase 3) |
 | Q3 | Tenant login identifier: slug in path (`/t/{slug}/auth/login`) or subdomain? | Slug in path | **Slug in path** (owner, 2 Oct 2026, Phase 3) |
-| Q4 | First tenant admin credentials: supplied in the provisioning request, or generated one-time password? | Supplied in request | OPEN |
-| Q5 | Add `plan` / `rate_limit` columns to `tenants` (as in the blueprint), or a global default limit? | Global default | OPEN |
+| Q4 | First tenant admin credentials: supplied in the provisioning request, or generated one-time password? | Supplied in request | **Supplied in the provisioning request** (owner, 31 Dec 2026) |
+| Q5 | Add `plan` / `rate_limit` columns to `tenants` (as in the blueprint), or a global default limit? | Global default | **Global default, no new columns** (owner, 31 Dec 2026). v1.0.0 rate-limits login per IP; per-tenant request limits are out of scope |
 | Q6 | Token lifetimes (access 15 min / refresh 7 days) acceptable? | Yes | **Yes: access 15 min, refresh 7 days**, both configurable (owner, 2 Oct 2026, Phase 3) |
-| Q7 | Add Redis later for multi-instance caches, or stay single-instance? | Stay single-instance | OPEN |
-| Q8 | Implement the audit hash chain (true tamper-evidence), or only append-only? | Append-only first, hash chain optional | OPEN |
-| Q9 | Build tenant-level audit viewing (`/t/audit`) or platform-only? | Platform-only first | OPEN |
+| Q7 | Add Redis later for multi-instance caches, or stay single-instance? | Stay single-instance | **Stay single-instance, no Redis** (owner, 31 Dec 2026) |
+| Q8 | Implement the audit hash chain (true tamper-evidence), or only append-only? | Append-only first, hash chain optional | **Append-only only** (owner, 31 Dec 2026); no hash chain, so never claim "tamper-evident" |
+| Q9 | Build tenant-level audit viewing (`/t/audit`) or platform-only? | Platform-only first | **Platform-only** (`/platform/audit`) (owner, 31 Dec 2026) |
 | Q10 | How is the first platform SUPER_ADMIN created in a real deployment: env-driven startup runner (creates the user if none exists), or a documented SQL/CLI script? | Startup runner reading env vars, no-op once a user exists | **Env-variable bootstrap** (owner, 2 Oct 2026): `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD`, used only while `public.platform_users` has no rows; `@ValidPassword` + BCrypt, never logged; SYSTEM audit `PLATFORM_USER_CREATED`; unset the variables after the first successful boot. Flyway seeding and a public setup endpoint are rejected. Implemented in `PlatformAdminBootstrap` |
+| Q11 | Learning mode: who writes the core pieces (CLAUDE.md list) for v1.0.0? | Owner, step by step | **Not applied to v1.0.0; the owner delegated the design decisions and reviews afterwards** (owner, 31 Dec 2026). Also out of scope for v1.0.0: OpenAPI docs |
 
 ---
 
