@@ -7,6 +7,7 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -97,6 +98,7 @@ class PermissionMatrixIntegrationTest {
 
             new Endpoint(POST, "/platform/auth/logout", SUPER_ADMIN, REFRESH),
             new Endpoint(GET, "/platform/permissions", SUPER_ADMIN, null),
+            new Endpoint(GET, "/platform/audit", SUPER_ADMIN, null),
             new Endpoint(GET, "/platform/tenants", SUPER_ADMIN, null),
             new Endpoint(POST, "/platform/tenants", SUPER_ADMIN, null),
             new Endpoint(GET, "/platform/tenants/{tenantId}", SUPER_ADMIN, null),
@@ -122,6 +124,7 @@ class PermissionMatrixIntegrationTest {
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
+    @Qualifier("requestMappingHandlerMapping")
     private RequestMappingHandlerMapping handlerMapping;
 
     @TestFactory

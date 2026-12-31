@@ -30,6 +30,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  *   <li>{@code /t/**}: tenant tokens only; everything except login needs a logged-in tenant user.
  *       What that user may do is decided per endpoint with {@code @PreAuthorize}.</li>
  *   <li>{@code /auth/refresh}: public for both realms; the refresh token is the credential.</li>
+ *   <li>{@code /actuator/**}: health is public (without details), the rest is for SUPER_ADMIN.</li>
  *   <li>Anything else: denied, so a new endpoint is never public by accident.</li>
  * </ul>
  */
@@ -95,6 +96,28 @@ public class SecurityConfig {
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(tenantJwtFilter, UsernamePasswordAuthenticationFilter.class);
+
+        return http.build();
+    }
+
+    @Bean
+    @Order(4)
+    public SecurityFilterChain actuatorSecurityFilterChain(
+            HttpSecurity http,
+            JwtService jwtService,
+            PlatformUserRepository platformUserRepository
+    ) throws Exception {
+
+        statelessApi(http)
+                .securityMatcher("/actuator/**")
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
+                        .anyRequest().hasRole("SUPER_ADMIN")
+                )
+                .addFilterBefore(
+                        new PlatformJwtAuthenticationFilter(
+                                jwtService, platformUserRepository, authenticationEntryPoint),
+                        UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }

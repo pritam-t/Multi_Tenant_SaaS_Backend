@@ -1,6 +1,13 @@
 # Layered on top of src/main/resources/application.yml (profile "test").
 # The datasource comes from the Testcontainers @ServiceConnection, not from here.
 # Test-only keys, 64+ bytes each so the HS512 forgery test can sign with them.
+# Every test runs from 127.0.0.1, so the per-IP limit is out of the way. LoginRateLimiterTest covers it.
+ratelimit:
+  login:
+    per-ip: 100000
+    per-account: 8
+    window: 1m
+
 security:
   jwt:
     platform-secret: test-only-platform-signing-key-0123456789-0123456789-0123456789-x

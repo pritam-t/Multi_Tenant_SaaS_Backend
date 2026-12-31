@@ -47,7 +47,10 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     public ResponseEntity<ApiError> handleApiException(ApiException exception, HttpServletRequest request) {
         log.debug("API exception {}: {}", exception.code(), exception.getMessage());
         ErrorCode code = exception.code();
-        return respond(ApiError.of(code, code.status().value(), exception.getMessage(), request.getRequestURI()));
+        HttpHeaders headers = new HttpHeaders();
+        exception.retryAfterSeconds().ifPresent(seconds -> headers.set(HttpHeaders.RETRY_AFTER, seconds.toString()));
+        return ResponseEntity.status(code.status()).headers(headers)
+                .body(ApiError.of(code, code.status().value(), exception.getMessage(), request.getRequestURI()));
     }
 
     // Explicit, so the catch-all below never turns a method-security denial into a 500.

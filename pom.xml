@@ -47,6 +47,17 @@
 			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>
 
+		<!-- Health check for Docker and metrics for operators. -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-actuator</artifactId>
+		</dependency>
+		<!-- Token buckets against password guessing: correct refill and wait times are easy to get wrong. -->
+		<dependency>
+			<groupId>com.bucket4j</groupId>
+			<artifactId>bucket4j_jdk17-core</artifactId>
+			<version>8.24.0</version>
+		</dependency>
 		<!-- In-process caches for data needed on every request (tenant registry, permissions). -->
 		<dependency>
 			<groupId>com.github.ben-manes.caffeine</groupId>

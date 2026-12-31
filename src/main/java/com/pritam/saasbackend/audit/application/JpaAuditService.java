@@ -2,6 +2,7 @@ package com.pritam.saasbackend.audit.application;
 
 import com.pritam.saasbackend.audit.domain.AuditLogEntry;
 import com.pritam.saasbackend.audit.persistence.AuditLogRepository;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,9 +17,11 @@ import java.util.UUID;
 public class JpaAuditService implements AuditService {
 
     private final AuditLogRepository auditLogRepository;
+    private final MeterRegistry meterRegistry;
 
-    public JpaAuditService(AuditLogRepository auditLogRepository) {
+    public JpaAuditService(AuditLogRepository auditLogRepository, MeterRegistry meterRegistry) {
         this.auditLogRepository = auditLogRepository;
+        this.meterRegistry = meterRegistry;
     }
 
     @Override
@@ -48,6 +51,8 @@ public class JpaAuditService implements AuditService {
                 event.ip() != null ? event.ip() : currentRequestIp(),
                 OffsetDateTime.now()
         ));
+        // For alerting, e.g. on a burst of failed logins. The table is the record; this is only a signal.
+        meterRegistry.counter("audit.events", "action", event.action().name()).increment();
     }
 
     /**

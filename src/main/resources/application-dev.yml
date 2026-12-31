@@ -1,0 +1,7 @@
+# Local development only: ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+spring:
+  jpa:
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true

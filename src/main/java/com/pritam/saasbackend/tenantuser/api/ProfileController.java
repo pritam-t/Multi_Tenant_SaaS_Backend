@@ -1,5 +1,6 @@
 package com.pritam.saasbackend.tenantuser.api;
 
+import com.pritam.saasbackend.ratelimit.LoginRateLimiter;
 import com.pritam.saasbackend.security.tenant.TenantPrincipal;
 import com.pritam.saasbackend.tenantuser.api.dto.ChangePasswordRequest;
 import com.pritam.saasbackend.tenantuser.api.dto.ProfileResponse;
@@ -20,9 +21,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class ProfileController {
 
     private final ProfileService profileService;
+    private final LoginRateLimiter rateLimiter;
 
-    public ProfileController(ProfileService profileService) {
+    public ProfileController(ProfileService profileService, LoginRateLimiter rateLimiter) {
         this.profileService = profileService;
+        this.rateLimiter = rateLimiter;
     }
 
     @GetMapping
@@ -42,6 +45,8 @@ public class ProfileController {
     public void changePassword(
             @AuthenticationPrincipal TenantPrincipal principal, @Valid @RequestBody ChangePasswordRequest request
     ) {
+        // A stolen access token must not be usable for guessing the password.
+        rateLimiter.checkAccount("password:" + principal.tenantId() + ":" + principal.userId());
         profileService.changePassword(principal, request);
     }
 }

@@ -1,11 +1,14 @@
 package com.pritam.saasbackend.security.platform.api;
 
+import com.pritam.saasbackend.common.validation.Emails;
+import com.pritam.saasbackend.ratelimit.LoginRateLimiter;
 import com.pritam.saasbackend.security.platform.PlatformPrincipal;
 import com.pritam.saasbackend.security.platform.api.dto.PlatformLoginRequest;
 import com.pritam.saasbackend.security.platform.application.PlatformAuthService;
 import com.pritam.saasbackend.security.session.api.dto.RefreshTokenRequest;
 import com.pritam.saasbackend.security.session.api.dto.TokenResponse;
 import com.pritam.saasbackend.security.session.application.SessionService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -21,14 +24,19 @@ public class PlatformAuthController {
 
     private final PlatformAuthService platformAuthService;
     private final SessionService sessionService;
+    private final LoginRateLimiter rateLimiter;
 
-    public PlatformAuthController(PlatformAuthService platformAuthService, SessionService sessionService) {
+    public PlatformAuthController(
+            PlatformAuthService platformAuthService, SessionService sessionService, LoginRateLimiter rateLimiter
+    ) {
         this.platformAuthService = platformAuthService;
         this.sessionService = sessionService;
+        this.rateLimiter = rateLimiter;
     }
 
     @PostMapping("/login")
-    public TokenResponse login(@Valid @RequestBody PlatformLoginRequest request) {
+    public TokenResponse login(@Valid @RequestBody PlatformLoginRequest request, HttpServletRequest http) {
+        rateLimiter.checkLogin(http.getRemoteAddr(), "platform:" + Emails.normalize(request.email()));
         return platformAuthService.login(request);
     }
 

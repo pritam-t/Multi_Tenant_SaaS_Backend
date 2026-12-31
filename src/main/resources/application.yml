@@ -19,10 +19,8 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate
-    show-sql: true
     properties:
       hibernate:
-        format_sql: true
         # Loads the roles of a page of users in one query instead of one per user.
         default_batch_fetch_size: 50
 
@@ -32,6 +30,24 @@ bootstrap:
   admin:
     email: ${BOOTSTRAP_ADMIN_EMAIL:}
     password: ${BOOTSTRAP_ADMIN_PASSWORD:}
+
+# Password guessing: attempts allowed per window (Bucket4j, in memory of this instance).
+ratelimit:
+  login:
+    per-ip: 20
+    per-account: 10
+    window: 1m
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, metrics
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
 
 security:
   refresh-token:
