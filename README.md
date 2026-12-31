@@ -16,7 +16,21 @@ roles and permissions, auditing and rate limiting.
 - **Append-only audit log**, enforced by database triggers.
 - **313 automated tests**, the integration tests against a real PostgreSQL 18.
 
-## Quick start
+## Try it without building
+
+The image is on [Docker Hub](https://hub.docker.com/r/pritam2005/saas-backend) for Intel/AMD and ARM. With
+Docker installed, download [compose.demo.yaml](compose.demo.yaml) and run:
+
+```bash
+docker compose -f compose.demo.yaml up -d --wait
+docker compose -f compose.demo.yaml exec app cat /secrets/BOOTSTRAP_ADMIN_PASSWORD
+```
+
+The first command starts PostgreSQL and the application, with random keys generated on your computer.
+The second prints the password for `admin@example.com`. The API is at `http://localhost:8080`; the
+requests below show what to do next. To remove everything: `docker compose -f compose.demo.yaml down -v`.
+
+## Build it from source
 
 You need Docker, nothing else.
 
