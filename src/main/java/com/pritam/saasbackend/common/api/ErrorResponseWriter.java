@@ -2,6 +2,7 @@ package com.pritam.saasbackend.common.api;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
@@ -20,6 +21,14 @@ public class ErrorResponseWriter {
 
     public ErrorResponseWriter(JsonMapper jsonMapper) {
         this.jsonMapper = jsonMapper;
+    }
+
+    /** Like {@link GlobalExceptionHandler}, including {@code Retry-After}. */
+    public void write(HttpServletRequest request, HttpServletResponse response, ApiException exception)
+            throws IOException {
+        exception.retryAfterSeconds()
+                .ifPresent(seconds -> response.setHeader(HttpHeaders.RETRY_AFTER, seconds.toString()));
+        write(request, response, exception.code());
     }
 
     public void write(

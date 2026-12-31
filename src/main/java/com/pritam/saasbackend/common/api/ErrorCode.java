@@ -31,7 +31,7 @@ public enum ErrorCode {
     LAST_TENANT_ADMIN(HttpStatus.CONFLICT, "The tenant must keep at least one active administrator"),
     SELF_ACTION_FORBIDDEN(HttpStatus.CONFLICT, "You cannot do this to your own account"),
     REQUEST_REJECTED(HttpStatus.BAD_REQUEST, "The request was rejected"),
-    RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many attempts; try again later"),
+    RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many requests; try again later"),
     TENANT_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "This tenant is temporarily unavailable"),
     PROVISIONING_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Tenant provisioning failed; it can be retried"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred");

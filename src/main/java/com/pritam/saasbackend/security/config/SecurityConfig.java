@@ -8,6 +8,7 @@ import com.pritam.saasbackend.tenantuser.application.TenantUserAccess;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import com.pritam.saasbackend.platformuser.persistence.PlatformUserRepository;
+import com.pritam.saasbackend.ratelimit.TenantRateLimiter;
 import com.pritam.saasbackend.security.jwt.JwtAccessDeniedHandler;
 import com.pritam.saasbackend.security.jwt.JwtAuthenticationEntryPoint;
 import com.pritam.saasbackend.security.jwt.JwtService;
@@ -79,6 +80,7 @@ public class SecurityConfig {
             JwtService jwtService,
             TenantRegistry tenantRegistry,
             TenantUserAccess tenantUserAccess,
+            TenantRateLimiter tenantRateLimiter,
             ErrorResponseWriter errorResponseWriter
     ) throws Exception {
 
@@ -87,7 +89,8 @@ public class SecurityConfig {
 
         // Created here, not as a bean, for the same reason as the platform filter.
         TenantJwtAuthenticationFilter tenantJwtFilter = new TenantJwtAuthenticationFilter(
-                jwtService, tenantRegistry, tenantUserAccess, authenticationEntryPoint, errorResponseWriter, login);
+                jwtService, tenantRegistry, tenantUserAccess, tenantRateLimiter,
+                authenticationEntryPoint, errorResponseWriter, login);
 
         statelessApi(http)
                 .securityMatcher("/t/**")

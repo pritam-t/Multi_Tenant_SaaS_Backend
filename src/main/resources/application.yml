@@ -37,6 +37,10 @@ ratelimit:
     per-ip: 20
     per-account: 10
     window: 1m
+  # All requests of one tenant's users together, so one tenant cannot slow down the others.
+  tenant:
+    requests: 600
+    window: 1m
 
 management:
   endpoints:

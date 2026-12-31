@@ -14,7 +14,8 @@ roles and permissions, auditing and rate limiting.
 - **JWT access tokens and rotating refresh tokens** with reuse detection and immediate revocation.
 - **Permission-based access control** with rules against privilege escalation, checked for every endpoint.
 - **Append-only audit log**, enforced by database triggers.
-- **313 automated tests**, the integration tests against a real PostgreSQL 18.
+- **Rate limits** on logins and per tenant, so one busy company cannot slow down the others.
+- **321 automated tests**, the integration tests against a real PostgreSQL 18.
 
 ## Try it without building
 
@@ -157,6 +158,11 @@ reaches into a tenant only through `/platform/tenants/{tenantId}/...`, and each 
 cost the same hashing work. Attempts are limited to 20 per IP address and 10 per account per minute;
 beyond that the answer is `429` with `Retry-After`.
 
+**One tenant cannot starve the others.** All tenants share the application, so each gets the same request
+budget: 600 requests per minute for all its users together (`RATELIMIT_TENANT_REQUESTS`). Only requests
+with an accepted token count, so nobody outside a tenant can use up its budget. Platform administrators
+and logins are not affected.
+
 **Privilege escalation**
 - Nobody can grant, take away or edit a role that holds permissions they do not have themselves.
 - Nobody can disable or delete a user more powerful than they are, or their own account.
@@ -244,6 +250,7 @@ such logins returned `500`. Passwords are now checked without holding a connecti
 - **One application instance.** Caches (30 seconds) and rate limits live in memory. Several instances would need a shared store such as Redis.
 - **Client addresses.** Behind a reverse proxy all clients appear as one IP address until forwarded headers are configured.
 - **Logout** ends the refresh token at once, but the access token stays valid until it expires (15 minutes at most).
+- **The request budget is shared inside a tenant.** One very active user can use it up for their colleagues.
 - **Rate limiting per account** means an attacker can slow down someone's login, though never lock the account.
 - **Restoring one tenant alone** is not possible without `public.permissions`, which role permissions refer to.
 - **Database user.** The Compose setup connects as the PostgreSQL superuser. A production setup should use a restricted one.

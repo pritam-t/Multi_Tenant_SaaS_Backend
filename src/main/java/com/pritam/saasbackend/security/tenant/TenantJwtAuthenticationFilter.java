@@ -1,7 +1,9 @@
 package com.pritam.saasbackend.security.tenant;
 
+import com.pritam.saasbackend.common.api.ApiException;
 import com.pritam.saasbackend.common.api.ErrorCode;
 import com.pritam.saasbackend.common.api.ErrorResponseWriter;
+import com.pritam.saasbackend.ratelimit.TenantRateLimiter;
 import com.pritam.saasbackend.security.jwt.AccessTokenClaims;
 import com.pritam.saasbackend.security.jwt.JwtService;
 import com.pritam.saasbackend.security.jwt.TokenCutoff;
@@ -32,6 +34,7 @@ import java.io.IOException;
  * <p>
  * The tenant comes from the signed {@code tid} claim and from nowhere else: no header, path or
  * body can change it (spec 8.4). Tenant status, user status and permissions are read server-side.
+ * Only requests that pass all of this count against the tenant's request budget.
  * Not a Spring bean, for the same reason as the platform filter.
  */
 public class TenantJwtAuthenticationFilter extends OncePerRequestFilter {
@@ -42,6 +45,7 @@ public class TenantJwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final TenantRegistry tenantRegistry;
     private final TenantUserAccess tenantUserAccess;
+    private final TenantRateLimiter tenantRateLimiter;
     private final AuthenticationEntryPoint authenticationEntryPoint;
     private final ErrorResponseWriter errorResponseWriter;
     private final RequestMatcher login;
@@ -50,6 +54,7 @@ public class TenantJwtAuthenticationFilter extends OncePerRequestFilter {
             JwtService jwtService,
             TenantRegistry tenantRegistry,
             TenantUserAccess tenantUserAccess,
+            TenantRateLimiter tenantRateLimiter,
             AuthenticationEntryPoint authenticationEntryPoint,
             ErrorResponseWriter errorResponseWriter,
             RequestMatcher login
@@ -57,6 +62,7 @@ public class TenantJwtAuthenticationFilter extends OncePerRequestFilter {
         this.jwtService = jwtService;
         this.tenantRegistry = tenantRegistry;
         this.tenantUserAccess = tenantUserAccess;
+        this.tenantRateLimiter = tenantRateLimiter;
         this.authenticationEntryPoint = authenticationEntryPoint;
         this.errorResponseWriter = errorResponseWriter;
         this.login = login;
@@ -106,6 +112,13 @@ public class TenantJwtAuthenticationFilter extends OncePerRequestFilter {
             }
             if (TokenCutoff.isRevoked(claims, access.tokensValidAfter())) {
                 reject(request, response, "Token was issued before tokens_valid_after");
+                return;
+            }
+            // Last check on purpose: a refused token must not use up the tenant's budget.
+            try {
+                tenantRateLimiter.check(tenant.id());
+            } catch (ApiException limited) {
+                errorResponseWriter.write(request, response, limited);
                 return;
             }
 

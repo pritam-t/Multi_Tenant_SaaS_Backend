@@ -7,6 +7,10 @@ ratelimit:
     per-ip: 100000
     per-account: 8
     window: 1m
+  # Long window: hardly anything refills during a test, so "used up" stays used up on a slow machine.
+  tenant:
+    requests: 1000
+    window: 10h
 
 security:
   jwt:

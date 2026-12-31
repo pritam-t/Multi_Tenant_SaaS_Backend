@@ -79,8 +79,8 @@ Verified against `pom.xml` and the Spring Boot 4.1.1 BOM in Phase 0 (2 Oct 2026)
 | BCrypt | (Spring Security) | Passwords | |
 | JUnit Jupiter, Spring Boot Test, Mockito | 6.0.3, 4.1.1, 5.23.0 | Tests | |
 | Testcontainers (PostgreSQL) | 2.0.5 | Integration tests | Added in Phase 1. Artifacts `testcontainers-postgresql`, `testcontainers-junit-jupiter`; class `org.testcontainers.postgresql.PostgreSQLContainer`; Boot `@ServiceConnection` |
-| Caffeine | 3.2.4 (Boot-managed) | In-process caches | Tenant registry and tenant-user access, 30 s; login rate-limit buckets |
-| Bucket4j (`bucket4j_jdk17-core`) | 8.24.0 | Login rate limiting | In memory, per instance. Version pinned in `pom.xml` |
+| Caffeine | 3.2.4 (Boot-managed) | In-process caches | Tenant registry and tenant-user access, 30 s; rate-limit buckets |
+| Bucket4j (`bucket4j_jdk17-core`) | 8.24.0 | Rate limiting: logins and per tenant | In memory, per instance. Version pinned in `pom.xml` |
 | Spring Boot Actuator | 4.1.1 | Health and metrics | Only `health` (public) and `metrics` (SUPER_ADMIN) are exposed |
 | Docker, Docker Compose | `eclipse-temurin:25-jre-alpine`, `postgres:18` | Packaging, one-command start | Non-root, read-only file system |
 | Maven | 3.9.16 (wrapper) | Build | |
@@ -110,6 +110,7 @@ Tenant request:   Client -> Tenant JWT filter (sets TenantContext, clears it in 
                   -> Hibernate tenant resolver -> connection provider (set search_path) -> tenant schema
 Platform request: Client -> Platform JWT filter -> public schema (+ explicit tenant targeting)
 Login requests:   rate limited per IP and per account before any password work
+Tenant requests:  rate limited per tenant in the JWT filter, after the token and user are accepted
 ```
 
 Separate `SecurityFilterChain` beans, selected with `securityMatcher` (plus `/auth/refresh`, `/actuator/**` and a deny-all fallback):
@@ -428,6 +429,7 @@ The owner's original 5-week blueprint planned a different stack and scope. The c
 - BCrypt hashes only; strength 10-12; password policy minimum 10 characters; BCrypt truncates at 72 bytes, so enforce a maximum of 72 bytes.
 - Generic login errors (no user enumeration) and a dummy hash comparison when the user does not exist.
 - Rate limit login per IP and per account; audit failures. Implemented: 20 per IP and 10 per account per minute, 429 with `Retry-After`.
+- Request budget per tenant (`TenantRateLimiter`, 600 per minute by default). Counted last in the tenant filter, so forged, revoked or disabled-user tokens cannot use up a tenant's budget. `/platform/**` and logins are not counted.
 - Authorization is authenticated identity + explicitly granted permissions. Method security: `@PreAuthorize("hasAuthority('USER_READ')")` style. Platform operations require authority `ROLE_SUPER_ADMIN`.
 - **Privilege escalation rules:** a tenant user may only assign roles whose permissions are a subset of their own; system roles are immutable; a user cannot delete/disable themselves; the last holder of `TENANT_ADMIN` cannot be removed or demoted. Implemented (`Actor.covers`) and extended: the same subset rule applies to revoking, editing and deleting roles, and to disabling or deleting a user with more permissions. Changes in one tenant are serialized by locking the `TENANT_ADMIN` role row.
 - **IDOR:** tenant-scoped endpoints derive the tenant only from the token; cross-tenant access exists only under `/platform/tenants/{tenantId}/...` and is audited.
@@ -569,7 +571,7 @@ Why schema-per-tenant (and the trade-offs vs. database-per-tenant and shared-sch
 - [x] Phase 5: tenant login and chain, isolation proof (232/232 tests; two mutation checks confirm that the suite detects a missing `search_path` reset)
 - [x] Phase 6: tenant users, roles, permissions, escalation rules (292/292 tests)
 - [x] Phase 7: append-only triggers, `/platform/audit`
-- [x] Phase 8: login rate limits, Actuator. Not built, by decision: per-tenant request limits (Q5), OpenAPI (Q11)
+- [x] Phase 8: login rate limits, Actuator; per-tenant request limits added after v1.0.0 (321/321 tests). Not built, by decision: OpenAPI (Q11)
 - [x] Phase 9: permission matrix over every endpoint, cross-tenant and token tests (313/313 tests)
 - [ ] Phase 10: release
   - [x] Dockerfile, Compose, README, Postman collection (31 requests, 45 assertions, run against the Compose stack)
@@ -586,7 +588,7 @@ Why schema-per-tenant (and the trade-offs vs. database-per-tenant and shared-sch
 | Q2 | Platform user login identity: email or username? | Email | **Email** (owner, 2 Oct 2026, Phase 3) |
 | Q3 | Tenant login identifier: slug in path (`/t/{slug}/auth/login`) or subdomain? | Slug in path | **Slug in path** (owner, 2 Oct 2026, Phase 3) |
 | Q4 | First tenant admin credentials: supplied in the provisioning request, or generated one-time password? | Supplied in request | **Supplied in the provisioning request** (owner, 31 Dec 2026) |
-| Q5 | Add `plan` / `rate_limit` columns to `tenants` (as in the blueprint), or a global default limit? | Global default | **Global default, no new columns** (owner, 31 Dec 2026). v1.0.0 rate-limits login per IP and per account; per-tenant request limits are out of scope |
+| Q5 | Add `plan` / `rate_limit` columns to `tenants` (as in the blueprint), or a global default limit? | Global default | **Global default, no new columns** (owner, 31 Dec 2026). v1.0.0 rate-limits login per IP and per account. Added after v1.0.0: one request limit per tenant, the same for all tenants |
 | Q6 | Token lifetimes (access 15 min / refresh 7 days) acceptable? | Yes | **Yes: access 15 min, refresh 7 days**, both configurable (owner, 2 Oct 2026, Phase 3) |
 | Q7 | Add Redis later for multi-instance caches, or stay single-instance? | Stay single-instance | **Stay single-instance, no Redis** (owner, 31 Dec 2026) |
 | Q8 | Implement the audit hash chain (true tamper-evidence), or only append-only? | Append-only first, hash chain optional | **Append-only only** (owner, 31 Dec 2026); no hash chain, so never claim "tamper-evident" |

@@ -1,14 +1,7 @@
 package com.pritam.saasbackend.ratelimit;
 
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
-import com.pritam.saasbackend.common.api.ApiException;
-import io.github.bucket4j.Bucket;
-import io.github.bucket4j.ConsumptionProbe;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Component;
-
-import java.time.Duration;
 
 /**
  * Slows down password guessing (spec 11). Two token buckets per attempt: one per client address
@@ -23,17 +16,12 @@ import java.time.Duration;
 @EnableConfigurationProperties(RateLimitProperties.class)
 public class LoginRateLimiter {
 
-    /** Bounds the memory an attacker can use by inventing addresses or accounts. */
-    private static final int MAX_BUCKETS = 100_000;
-
-    private final RateLimitProperties properties;
-    private final Cache<String, Bucket> byIp;
-    private final Cache<String, Bucket> byAccount;
+    private final KeyedBuckets<String> byIp;
+    private final KeyedBuckets<String> byAccount;
 
     public LoginRateLimiter(RateLimitProperties properties) {
-        this.properties = properties;
-        this.byIp = newCache(properties.window());
-        this.byAccount = newCache(properties.window());
+        this.byIp = new KeyedBuckets<>(properties.perIp(), properties.window());
+        this.byAccount = new KeyedBuckets<>(properties.perAccount(), properties.window());
     }
 
     /** @param account realm, tenant and email; the same email in two tenants is two accounts */
@@ -43,28 +31,10 @@ public class LoginRateLimiter {
     }
 
     public void checkIp(String ip) {
-        consume(byIp, ip, properties.perIp());
+        byIp.consume(ip);
     }
 
     public void checkAccount(String account) {
-        consume(byAccount, account, properties.perAccount());
-    }
-
-    private void consume(Cache<String, Bucket> buckets, String key, int capacity) {
-        ConsumptionProbe probe = buckets.get(key, ignored -> newBucket(capacity)).tryConsumeAndReturnRemaining(1);
-        if (!probe.isConsumed()) {
-            throw ApiException.rateLimited(Duration.ofNanos(probe.getNanosToWaitForRefill()));
-        }
-    }
-
-    private Bucket newBucket(int capacity) {
-        return Bucket.builder()
-                .addLimit(limit -> limit.capacity(capacity).refillGreedy(capacity, properties.window()))
-                .build();
-    }
-
-    /** A bucket untouched for a whole window is full again, so forgetting it changes nothing. */
-    private static Cache<String, Bucket> newCache(Duration window) {
-        return Caffeine.newBuilder().expireAfterAccess(window).maximumSize(MAX_BUCKETS).build();
+        byAccount.consume(account);
     }
 }
