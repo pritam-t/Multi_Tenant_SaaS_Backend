@@ -1,6 +1,6 @@
 # Try the published image. Needs only Docker and this file:
 #   docker compose -f compose.demo.yaml up -d --wait
-#   docker compose -f compose.demo.yaml exec app cat /secrets/BOOTSTRAP_ADMIN_PASSWORD
+#   docker compose -f compose.demo.yaml exec app cat //secrets/BOOTSTRAP_ADMIN_PASSWORD
 # Then log in as admin@example.com at http://localhost:8080. For local demos only.
 name: saas-backend-demo
 

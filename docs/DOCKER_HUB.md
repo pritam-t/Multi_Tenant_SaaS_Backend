@@ -22,7 +22,7 @@ docker compose -f compose.demo.yaml up -d --wait
 3. Print the generated administrator password:
 
 ```
-docker compose -f compose.demo.yaml exec app cat /secrets/BOOTSTRAP_ADMIN_PASSWORD
+docker compose -f compose.demo.yaml exec app cat //secrets/BOOTSTRAP_ADMIN_PASSWORD
 ```
 
 4. Open http://localhost:8080/actuator/health. It should show `"status":"UP"`.
@@ -53,7 +53,7 @@ can be reached only from your own computer.
 ```yaml
 # Try the published image. Needs only Docker and this file:
 #   docker compose -f compose.demo.yaml up -d --wait
-#   docker compose -f compose.demo.yaml exec app cat /secrets/BOOTSTRAP_ADMIN_PASSWORD
+#   docker compose -f compose.demo.yaml exec app cat //secrets/BOOTSTRAP_ADMIN_PASSWORD
 # Then log in as admin@example.com at http://localhost:8080. For local demos only.
 name: saas-backend-demo
 

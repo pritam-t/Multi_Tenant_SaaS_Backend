@@ -1,195 +1,123 @@
 # Multi-Tenant SaaS Backend
 
 [![CI](https://github.com/pritam-t/Multi_Tenant_SaaS_Backend/actions/workflows/ci.yml/badge.svg)](https://github.com/pritam-t/Multi_Tenant_SaaS_Backend/actions/workflows/ci.yml)
+[![Docker Hub](https://img.shields.io/docker/v/pritam2005/saas-backend?sort=semver&label=Docker%20Hub&logo=docker&logoColor=white)](https://hub.docker.com/r/pritam2005/saas-backend)
 
-The backend foundation of a SaaS product: many companies (tenants) share one application and one
-PostgreSQL database, but each company's data lives in its **own database schema**. It covers the
-parts every SaaS needs before its first business feature: tenant provisioning, login, sessions,
-roles and permissions, auditing and rate limiting.
+A REST backend that many companies (tenants) can share safely. They use one application and one
+PostgreSQL database, but each company's data lives in its **own database schema**. It provides what a
+SaaS product needs before its first business feature: creating tenants, login, sessions, roles and
+permissions, rate limits and an audit log.
 
-**Java 25 · Spring Boot 4.1 · Spring Security 7 · Hibernate 7 · PostgreSQL 18 · Flyway · Testcontainers · Docker**
+**Built with** Java 25, Spring Boot 4.1, Spring Security 7, Hibernate 7, PostgreSQL 18, Flyway,
+Caffeine, Bucket4j, JUnit, Testcontainers, Docker and GitHub Actions.
 
-- **Schema-per-tenant isolation** through Hibernate's multi-tenancy SPI, tested with parallel requests from two tenants that share a pool of two connections.
-- **Provisioning as a state machine**: a half-created tenant is visible and can be retried, never silently broken.
-- **JWT access tokens and rotating refresh tokens** with reuse detection and immediate revocation.
-- **Permission-based access control** with rules against privilege escalation, checked for every endpoint.
+![Architecture: logins are rate limited and return tokens. Platform and tenant requests pass separate security filters before the shared use cases. PostgreSQL holds one schema per tenant and one shared public schema.](docs/images/architecture.png)
+
+## Highlights
+
+- **Tenant isolation, tested under pressure.** 480 parallel requests from two tenants share two database connections without a mix-up.
+- **Safe tenant setup.** One request creates the schema, tables, roles and first administrator. If a step fails, the tenant is marked and can be retried.
+- **Sessions that can be revoked.** 15-minute JWTs, and refresh tokens that are replaced on every use. Replaying an old one ends the whole login.
+- **Permissions without loopholes.** Tenants define their own roles, but nobody can grant more than they hold.
+- **Rate limits.** Password guessing is slowed down, and one busy tenant cannot slow down the others.
 - **Append-only audit log**, enforced by database triggers.
-- **Rate limits** on logins and per tenant, so one busy company cannot slow down the others.
-- **321 automated tests**, the integration tests against a real PostgreSQL 18.
+- **321 automated tests**, with the integration tests running against a real PostgreSQL.
 
-## Try it without building
+## Quick start
 
-The image is on [Docker Hub](https://hub.docker.com/r/pritam2005/saas-backend) for Intel/AMD and ARM. With
-Docker installed, download [compose.demo.yaml](compose.demo.yaml) and run:
+You only need [Docker](https://docs.docker.com/get-started/get-docker/). On Windows, run the commands in Git Bash.
 
 ```bash
+curl -O https://raw.githubusercontent.com/pritam-t/Multi_Tenant_SaaS_Backend/main/compose.demo.yaml
 docker compose -f compose.demo.yaml up -d --wait
-docker compose -f compose.demo.yaml exec app cat /secrets/BOOTSTRAP_ADMIN_PASSWORD
+docker compose -f compose.demo.yaml exec app cat //secrets/BOOTSTRAP_ADMIN_PASSWORD
 ```
 
-The first command starts PostgreSQL and the application, with random keys generated on your computer.
-The second prints the password for `admin@example.com`. The API is at `http://localhost:8080`; the
-requests below show what to do next. To remove everything: `docker compose -f compose.demo.yaml down -v`.
+This starts PostgreSQL and the [published image](https://hub.docker.com/r/pritam2005/saas-backend), then
+prints the password of `admin@example.com`. Keys and passwords are generated on your computer.
+The API runs at `http://localhost:8080`; it has no web pages.
 
-## Build it from source
+**The quickest tour is Postman.** Import [the collection](docs/postman/saas-backend.postman_collection.json),
+set `platformEmail` and `platformPassword`, and run it. Its 31 requests create two tenants, try to cross
+between them, replay a used refresh token, suspend a tenant and read the audit log.
 
-You need Docker, nothing else.
+<details>
+<summary><b>Or use curl</b></summary>
 
 ```bash
-cp .env.example .env      # then fill in the values; the file explains each one
-docker compose up --build
+# 1. Log in as platform administrator and copy the accessToken
+curl -X POST http://localhost:8080/platform/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"admin@example.com","password":"PASSWORD"}'
+
+# 2. Create a tenant and its first administrator
+curl -X POST http://localhost:8080/platform/tenants -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer ACCESS_TOKEN' \
+  -d '{"name":"Acme","slug":"acme","adminEmail":"admin@acme.example","initialPassword":"a-long-password"}'
+
+# 3. Log in as that tenant's administrator and copy the new accessToken
+curl -X POST http://localhost:8080/t/acme/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"admin@acme.example","password":"a-long-password"}'
+
+# 4. List the users of Acme, and only of Acme
+curl http://localhost:8080/t/users -H 'Authorization: Bearer TENANT_ACCESS_TOKEN'
 ```
 
-The API is at `http://localhost:8080`. The first start creates the platform administrator from
-`BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`; empty both afterwards.
+</details>
 
-```bash
-# 1. Log in as platform administrator
-curl -X POST localhost:8080/platform/auth/login -H 'Content-Type: application/json' \
-  -d '{"email":"<BOOTSTRAP_ADMIN_EMAIL>","password":"<BOOTSTRAP_ADMIN_PASSWORD>"}'
+Remove everything again with `docker compose -f compose.demo.yaml down -v`.
 
-# 2. Create a tenant: schema, tables, default roles and its first administrator
-curl -X POST localhost:8080/platform/tenants -H 'Authorization: Bearer <accessToken>' \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"Acme","slug":"acme","adminEmail":"admin@acme.example","initialPassword":"<10+ characters>"}'
-
-# 3. Log in as that tenant's administrator
-curl -X POST localhost:8080/t/acme/auth/login -H 'Content-Type: application/json' \
-  -d '{"email":"admin@acme.example","password":"<the same password>"}'
-```
-
-For a full tour, import [the Postman collection](docs/postman/saas-backend.postman_collection.json),
-set `platformEmail` and `platformPassword`, and run it from top to bottom. Its 31 requests create two
-tenants, try to cross between them, replay a stolen refresh token, suspend a tenant and read the audit log.
-
-## Architecture
-
-```mermaid
-flowchart LR
-    PA[Platform admin] -->|"/platform/**"| PC
-    TU[Tenant user] -->|"/t/**"| TC
-
-    subgraph app[Spring Boot application]
-        PC["Platform security chain<br/>own signing key and audience"]
-        TC["Tenant security chain<br/>own signing key and audience"]
-        CTX["TenantContext<br/>set from the token, cleared in finally"]
-        SVC[Services]
-        CP["SchemaConnectionProvider<br/>sets search_path, resets it on return"]
-        PC --> SVC
-        TC --> CTX --> SVC
-        SVC --> CP
-    end
-
-    subgraph db[One PostgreSQL database]
-        PUB[("public<br/>tenants, platform_users, permissions,<br/>refresh_tokens, audit_log")]
-        A[("t_3f9a1c07b2de<br/>users, roles")]
-        B[("t_81c04de77a90<br/>users, roles")]
-    end
-
-    CP --> PUB
-    CP --> A
-    CP --> B
-```
-
-It is a modular monolith, with packages organised by capability: `tenant`, `tenantuser`, `role`,
-`permission`, `platformuser`, `security`, `audit`, `ratelimit`, `common`.
-
-### Why one schema per tenant
+## How tenants stay separate
 
 | | Shared tables with `tenant_id` | **Schema per tenant** | Database per tenant |
 |---|---|---|---|
 | Code that forgets the tenant | leaks other tenants' rows | finds no table | cannot happen |
 | Connection pool | shared | shared, but must be reset | one per tenant |
 | Migrations | once | once per tenant | once per tenant |
-| Export or delete one tenant | filter every table | one schema | one database |
 | Practical scale | very large | thousands of tenants | hundreds |
 
-Schema-per-tenant gives a strong boundary without running a database per customer. The price is
-that migrations run once per tenant, and that a pooled connection remembers its last tenant.
+A schema per tenant is a strong boundary without running a database for every customer. It has one
+dangerous spot: a pooled connection remembers the last tenant it served, so the next request could read
+another company's data. That is why:
 
-### The dangerous part: the connection pool
+- `search_path`, the setting that selects the schema, is set each time a connection is borrowed and reset when it is returned. A connection that cannot be reset is destroyed.
+- The tenant comes only from the signed token. No header, path or body can change it.
+- Schema names are generated by the server and checked in Java and by a database constraint.
 
-A connection is pointed at a tenant with `search_path`. If it went back to the pool like that, the
-next request could read the wrong company's data. Therefore:
+The tests were checked by breaking this code on purpose. Without the reset, 4 of the 8 routing tests
+fail. With `search_path` set only once per connection, all 5 isolation tests fail.
 
-- `search_path` is set through a bind parameter each time a connection is borrowed, and reset when it is returned.
-- An unfinished transaction is rolled back first. A connection that cannot be reset is destroyed.
-- Tenant tables do not exist in `public`, so code that forgets the tenant gets an error, not data.
-- Schema names are generated by the server (`t_` + 12 hex characters) and checked in Java and by a database constraint.
+## Life cycle of a tenant
 
-The tests themselves were checked by breaking the code on purpose: with the reset removed, 4 of the 8
-routing tests fail; with `search_path` set only once per connection, all 5 isolation tests fail.
+![A tenant starts as PROVISIONING and becomes ACTIVE, or PROVISIONING_FAILED, which can be retried. An active tenant can be suspended and activated again. A failed migration takes only that tenant offline.](docs/images/tenant-lifecycle.png)
 
-### Creating a tenant
-
-Creating a schema, migrating it and adding the first administrator is not one transaction, so the
-tenant's status records the progress:
-
-```mermaid
-stateDiagram-v2
-    [*] --> PROVISIONING: POST /platform/tenants
-    PROVISIONING --> ACTIVE: schema, migrations, roles, first admin
-    PROVISIONING --> PROVISIONING_FAILED: any step fails
-    PROVISIONING_FAILED --> PROVISIONING: retry-provisioning
-    ACTIVE --> SUSPENDED: suspend
-    SUSPENDED --> ACTIVE: activate
-    ACTIVE --> MIGRATION_FAILED: startup migration fails
-    MIGRATION_FAILED --> ACTIVE: a later start succeeds
-```
-
-Every step can be repeated safely. The first administrator, the `ACTIVE` status and the audit entry
-are committed together. At startup every tenant schema is migrated, and one broken tenant does not
+Setting up a tenant cannot be one database transaction, so its status records the progress, and every
+step can be repeated safely. At startup all active tenants are migrated, and one broken tenant does not
 stop the others.
 
 ## Security
 
-**Two separate realms.** Platform and tenant tokens have different signing keys and audiences.
-A token of one realm is worthless in the other.
+- **Two separate realms.** Platform and tenant tokens have different signing keys. A token of one is worthless in the other.
+- **Cross-tenant access is explicit.** Platform administrators work inside a tenant only through `/platform/tenants/{tenantId}/...`, and every such access is audited.
+- **Changes apply at once.** Tokens carry no permissions; those are read on the server. New roles, a new password or a disabled account end the user's old access tokens.
+- **Stored secrets are hashed:** passwords with BCrypt, refresh tokens with SHA-256.
+- **No privilege escalation.** Nobody can grant, edit or remove a role stronger than their own, and a tenant always keeps one active administrator.
+- **Limits:** 20 login attempts per IP address and 10 per account each minute; 600 requests per minute for each tenant (`RATELIMIT_TENANT_REQUESTS`). Beyond that the answer is `429` with `Retry-After`.
+- **Hardened container:** non-root user, read-only file system, no Linux capabilities.
 
-**The tenant comes from the token only**, never from a header, body or path. A platform administrator
-reaches into a tenant only through `/platform/tenants/{tenantId}/...`, and each such access is audited.
-
-**Sessions**
-- Access tokens last 15 minutes and carry no permissions. Those are looked up on the server, so a role change applies to the next request.
-- Refresh tokens are random, stored only as SHA-256 hashes, and replaced on every use. Using an old one again ends the whole login, including its access tokens.
-- Changing a password, changing roles or disabling a user invalidates that user's access tokens at once.
-
-**Login.** Passwords are hashed with BCrypt. Unknown users and wrong passwords get the same answer and
-cost the same hashing work. Attempts are limited to 20 per IP address and 10 per account per minute;
-beyond that the answer is `429` with `Retry-After`.
-
-**One tenant cannot starve the others.** All tenants share the application, so each gets the same request
-budget: 600 requests per minute for all its users together (`RATELIMIT_TENANT_REQUESTS`). Only requests
-with an accepted token count, so nobody outside a tenant can use up its budget. Platform administrators
-and logins are not affected.
-
-**Privilege escalation**
-- Nobody can grant, take away or edit a role that holds permissions they do not have themselves.
-- Nobody can disable or delete a user more powerful than they are, or their own account.
-- A tenant always keeps one active administrator, even when two administrators remove each other at the same moment.
-
-**Audit log.** Logins, user and role changes, tenant changes and cross-tenant access are recorded.
-Triggers reject `UPDATE`, `DELETE` and `TRUNCATE`. It is append-only, not tamper-evident: a database
-superuser could still disable the triggers.
-
-**Container.** Runs as a non-root user on a read-only file system without Linux capabilities. The
-database port is not published. Compose refuses to start without the secrets.
-
-### Who can do what
-
-| | TENANT_USER | TENANT_ADMIN | Platform SUPER_ADMIN |
+| | Tenant user | Tenant admin | Platform admin |
 |---|:-:|:-:|:-:|
 | Own profile and password | ✓ | ✓ | – |
-| View, create, disable, delete users of the tenant | | ✓ | ✓ audited |
-| Create, change, delete and assign roles | | ✓ | ✓ audited |
-| View the tenant's configuration | | ✓ | ✓ |
-| Create, rename, suspend tenants | | | ✓ |
-| Read the audit log and metrics | | | ✓ |
+| Users and roles of the tenant | – | ✓ | ✓ audited |
+| View the tenant's configuration | – | ✓ | ✓ |
+| Create, rename and suspend tenants | – | – | ✓ |
+| Audit log and metrics | – | – | ✓ |
 
-Tenants can define their own roles from eight permissions: `USER_READ`, `USER_CREATE`, `USER_UPDATE`,
-`USER_DELETE`, `ROLE_READ`, `ROLE_MANAGE`, `ROLE_ASSIGN` and `TENANT_READ`. A user can have several roles.
+Tenants can add their own roles, built from eight permissions such as `USER_READ` and `ROLE_ASSIGN`.
 
 ## API
+
+<details>
+<summary><b>All endpoints</b></summary>
 
 | Method | Path | Needs |
 |---|---|---|
@@ -216,54 +144,77 @@ Tenants can define their own roles from eight permissions: `USER_READ`, `USER_CR
 | GET | `/actuator/health` | – |
 | GET | `/actuator/metrics` | SUPER_ADMIN |
 
-All errors have the same shape, with a stable `code` for clients:
+</details>
+
+Every error has the same shape, with a stable `code` for clients:
 
 ```json
-{ "timestamp": "…", "status": 409, "code": "LAST_TENANT_ADMIN",
+{
+  "timestamp": "2026-12-31T13:31:00Z",
+  "status": 409,
+  "code": "LAST_TENANT_ADMIN",
   "message": "The tenant must keep at least one active administrator",
-  "path": "/t/users/…/roles", "fieldErrors": [] }
+  "path": "/t/users/7094eaee-abfe-4f30-8b1d-2c5f0a9e6d11/roles",
+  "fieldErrors": []
+}
 ```
 
 ## Tests
 
 ```bash
-./mvnw verify      # needs a JDK 25 and a running Docker
+./mvnw verify      # needs JDK 25 and a running Docker
 ```
 
-Testcontainers starts a PostgreSQL 18, and Flyway builds the schema from empty. Nothing about the
-database, migrations or security is mocked. Some of what is covered:
+The integration tests start a real PostgreSQL 18 with Testcontainers and never mock the database,
+migrations or security.
 
 | Area | Example |
 |---|---|
-| Isolation | two tenants with the *same user id*: 8 threads send 480 requests over 2 connections and switch tenant every time |
+| Isolation | two tenants with the *same user id*, 8 threads, 2 connections, a different tenant on every request |
 | Authorization | a matrix of endpoints and permissions; the build fails if a new endpoint is missing from it |
-| Concurrency | parallel creation of one slug, parallel retries, two administrators removing each other |
-| Tokens | tampered, unsigned, expired, wrong realm, wrong audience, replayed refresh token |
-| Failure | provisioning interrupted at different steps, one tenant's migration broken |
+| Concurrency | two administrators remove each other at the same moment, and one always stays |
+| Tokens | tampered, unsigned, expired, wrong realm, replayed |
+| Failure | tenant setup interrupted at different steps |
 
-One bug these tests exposed: parallel failed logins could use up the connection pool, because each
-login held a connection while the audit entry waited for a second one. On a pool of two, 8 out of 8
-such logins returned `500`. Passwords are now checked without holding a connection.
+**A bug the tests exposed:** a failed login held one database connection while its audit entry waited for a
+second. On a pool of two, 8 out of 8 parallel failed logins returned `500`. Passwords are now checked
+without holding a connection.
+
+## Run it from source
+
+```bash
+git clone https://github.com/pritam-t/Multi_Tenant_SaaS_Backend.git
+cd Multi_Tenant_SaaS_Backend
+cp .env.example .env          # then fill in the values; the file explains each one
+docker compose up --build
+```
+
+To run it without Docker, create a PostgreSQL 18 database named `saas_backend`, export the variables from
+`.env.example`, and run `./mvnw spring-boot:run`. Add `-Dspring-boot.run.profiles=dev` to log the SQL.
+
+<details>
+<summary><b>Where to find what</b></summary>
+
+| Package in `com.pritam.saasbackend` | Contents |
+|---|---|
+| `tenant` | tenant registry, provisioning, schema routing, migrations |
+| `tenantuser`, `role`, `permission` | users, roles and permissions inside a tenant |
+| `platformuser` | platform administrators |
+| `security` | filter chains, JWT, login, refresh tokens |
+| `ratelimit`, `audit`, `common` | request limits, audit log, shared error format |
+
+Migrations are in `src/main/resources/db/migration`, in separate folders for `public` and `tenant`.
+
+</details>
 
 ## Known limits
 
-- **One application instance.** Caches (30 seconds) and rate limits live in memory. Several instances would need a shared store such as Redis.
-- **Client addresses.** Behind a reverse proxy all clients appear as one IP address until forwarded headers are configured.
-- **Logout** ends the refresh token at once, but the access token stays valid until it expires (15 minutes at most).
+- **One application instance.** Caches and rate limits live in memory. Several instances would need a shared store such as Redis.
+- **Reverse proxies.** All clients appear as one IP address until forwarded headers are configured.
+- **Logout** ends the refresh token at once, but an access token stays valid for up to 15 minutes.
 - **The request budget is shared inside a tenant.** One very active user can use it up for their colleagues.
-- **Rate limiting per account** means an attacker can slow down someone's login, though never lock the account.
-- **Restoring one tenant alone** is not possible without `public.permissions`, which role permissions refer to.
 - **Database user.** The Compose setup connects as the PostgreSQL superuser. A production setup should use a restricted one.
-- **Scale.** Thousands of schemas are fine; tens of thousands strain the catalog, backups and startup migrations.
-- **Not built:** deleting a tenant, managing further platform administrators through the API, a view of the audit log for tenants.
+- **Scale.** Thousands of schemas are fine; tens of thousands strain backups and startup migrations.
+- **Not built:** deleting a tenant, managing more platform administrators through the API, an audit view for tenants.
 
-## Running without Docker Compose
-
-Create a PostgreSQL 18 database named `saas_backend`, export the variables from `.env.example`, then:
-
-```bash
-./mvnw spring-boot:run
-./mvnw spring-boot:run -Dspring-boot.run.profiles=dev   # also logs SQL
-```
-
-Design decisions and their reasons are in [docs/PROJECT_SPEC.md](docs/PROJECT_SPEC.md).
+The design decisions and their reasons are in [docs/PROJECT_SPEC.md](docs/PROJECT_SPEC.md).
