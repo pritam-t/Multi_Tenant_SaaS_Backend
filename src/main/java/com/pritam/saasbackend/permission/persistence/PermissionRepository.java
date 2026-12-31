@@ -3,6 +3,7 @@ package com.pritam.saasbackend.permission.persistence;
 import com.pritam.saasbackend.permission.domain.Permission;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -12,4 +13,6 @@ public interface PermissionRepository
     Optional<Permission> findByCode(String code);
 
     boolean existsByCode(String code);
+
+    long countByCodeIn(Collection<String> codes);
 }

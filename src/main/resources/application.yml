@@ -23,6 +23,8 @@ spring:
     properties:
       hibernate:
         format_sql: true
+        # Loads the roles of a page of users in one query instead of one per user.
+        default_batch_fetch_size: 50
 
 # First platform SUPER_ADMIN (spec 17, Q10). Used only while public.platform_users is empty;
 # unset both variables after the first successful boot.

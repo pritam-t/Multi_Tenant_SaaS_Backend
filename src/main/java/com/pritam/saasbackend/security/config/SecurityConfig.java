@@ -1,6 +1,7 @@
 package com.pritam.saasbackend.security.config;
 
 import com.pritam.saasbackend.common.api.ErrorResponseWriter;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import com.pritam.saasbackend.security.tenant.TenantJwtAuthenticationFilter;
 import com.pritam.saasbackend.tenant.application.TenantRegistry;
 import com.pritam.saasbackend.tenantuser.application.TenantUserAccess;
@@ -33,6 +34,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * </ul>
  */
 @Configuration
+@EnableMethodSecurity
 public class SecurityConfig {
 
     private final JwtAuthenticationEntryPoint authenticationEntryPoint;

@@ -7,12 +7,14 @@ import com.pritam.saasbackend.tenant.domain.SchemaName;
 import org.springframework.boot.test.context.TestComponent;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.UUID;
 
@@ -37,14 +39,17 @@ public class TestApi {
     private final JsonMapper jsonMapper;
     private final PlatformUserService platformUserService;
     private final JwtService jwtService;
+    private final JdbcTemplate jdbcTemplate;
 
     public TestApi(
-            MockMvc mockMvc, JsonMapper jsonMapper, PlatformUserService platformUserService, JwtService jwtService
+            MockMvc mockMvc, JsonMapper jsonMapper, PlatformUserService platformUserService,
+            JwtService jwtService, JdbcTemplate jdbcTemplate
     ) {
         this.mockMvc = mockMvc;
         this.jsonMapper = jsonMapper;
         this.platformUserService = platformUserService;
         this.jwtService = jwtService;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     /** Access token of a new SUPER_ADMIN. */
@@ -73,6 +78,43 @@ public class TestApi {
 
     public String accessToken(TestTenant tenant, String email) throws Exception {
         return json(login(tenant.slug(), email, PASSWORD).andExpect(status().isOk())).get("accessToken").asString();
+    }
+
+    /** A tenant user written straight into the tenant's schema, with a role holding exactly these permissions. */
+    public record TestUser(UUID id, UUID roleId, String email, String token) {
+    }
+
+    public TestUser userWith(TestTenant tenant, String... permissions) {
+        UUID userId = UUID.randomUUID();
+        UUID roleId = UUID.randomUUID();
+        String email = uniqueEmail("user");
+        jdbcTemplate.update("INSERT INTO " + tenant.schema() + ".roles (id, name) VALUES (?, ?)",
+                roleId, "ROLE_" + roleId.toString().replace("-", "").toUpperCase());
+        for (String permission : permissions) {
+            jdbcTemplate.update("INSERT INTO " + tenant.schema() + ".role_permissions VALUES (?, ?)",
+                    roleId, permission);
+        }
+        jdbcTemplate.update("INSERT INTO " + tenant.schema() + ".users (id, email, password_hash, status) "
+                + "VALUES (?, ?, 'unused', 'ACTIVE')", userId, email);
+        jdbcTemplate.update("INSERT INTO " + tenant.schema() + ".user_roles VALUES (?, ?)", userId, roleId);
+        return new TestUser(userId, roleId, email, jwtService.issueTenantAccessToken(userId, tenant.id()));
+    }
+
+    /** A token issued now, as a refresh would return it. */
+    public String freshToken(TestTenant tenant, UUID userId) {
+        return jwtService.issueTenantAccessToken(userId, tenant.id(), jdbcTemplate.queryForObject(
+                "SELECT tokens_valid_after FROM " + tenant.schema() + ".users WHERE id = ?",
+                OffsetDateTime.class, userId));
+    }
+
+    public UUID roleId(TestTenant tenant, String name) {
+        return jdbcTemplate.queryForObject(
+                "SELECT id FROM " + tenant.schema() + ".roles WHERE name = ?", UUID.class, name);
+    }
+
+    public UUID userId(TestTenant tenant, String email) {
+        return jdbcTemplate.queryForObject(
+                "SELECT id FROM " + tenant.schema() + ".users WHERE email = ?", UUID.class, email);
     }
 
     public static Map<String, Object> tenantBody(String slug, String adminEmail) {
