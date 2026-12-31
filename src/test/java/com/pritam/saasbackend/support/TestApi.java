@@ -62,6 +62,19 @@ public class TestApi {
         return new TestTenant(id, slug, SchemaName.forTenant(id), adminEmail);
     }
 
+    public ResultActions login(String slug, String email, String password) throws Exception {
+        return call(HttpMethod.POST, "/t/" + slug + "/auth/login", null, Map.of("email", email, "password", password));
+    }
+
+    /** Access token of the tenant's first administrator, from a real login. */
+    public String adminToken(TestTenant tenant) throws Exception {
+        return accessToken(tenant, tenant.adminEmail());
+    }
+
+    public String accessToken(TestTenant tenant, String email) throws Exception {
+        return json(login(tenant.slug(), email, PASSWORD).andExpect(status().isOk())).get("accessToken").asString();
+    }
+
     public static Map<String, Object> tenantBody(String slug, String adminEmail) {
         return Map.of("name", "Company " + slug, "slug", slug,
                 "adminEmail", adminEmail, "initialPassword", PASSWORD);

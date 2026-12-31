@@ -39,6 +39,6 @@ public class PlatformAuthController {
             @AuthenticationPrincipal PlatformPrincipal principal,
             @Valid @RequestBody RefreshTokenRequest request
     ) {
-        sessionService.logoutPlatform(principal, request.refreshToken());
+        sessionService.logoutPlatformUser(principal, request.refreshToken());
     }
 }

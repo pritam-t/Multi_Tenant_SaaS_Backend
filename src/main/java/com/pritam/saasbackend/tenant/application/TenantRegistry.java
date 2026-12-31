@@ -46,16 +46,13 @@ public class TenantRegistry {
         this.tenantRepository = tenantRepository;
     }
 
-    // Loaded outside the cache's own lock: a loader waiting for a pool connection must not block
-    // others. Unknown tenants are not cached, so a new tenant is visible at once.
+    /**
+     * Unknown tenants are not cached, so a new tenant is visible at once. Do not call inside a
+     * transaction: a miss needs its own pool connection.
+     */
     public Optional<Entry> findById(UUID id) {
-        Entry cached = byId.getIfPresent(id);
-        if (cached != null) {
-            return Optional.of(cached);
-        }
-        Optional<Entry> loaded = tenantRepository.findById(id).map(Entry::of);
-        loaded.ifPresent(entry -> byId.put(id, entry));
-        return loaded;
+        return Optional.ofNullable(byId.get(id,
+                key -> tenantRepository.findById(key).map(Entry::of).orElse(null)));
     }
 
     public Optional<Entry> findBySlug(String slug) {
@@ -69,8 +66,11 @@ public class TenantRegistry {
         });
     }
 
-    /** Call after the change is committed; before that, a parallel request would re-cache the old row. */
+    /**
+     * Call after the commit; before it, a parallel request would re-cache the old row. A load that is
+     * already running is waited for and then discarded, so it cannot put the old row back either.
+     */
     public void evict(UUID id) {
-        byId.invalidate(id);
+        byId.asMap().remove(id);
     }
 }

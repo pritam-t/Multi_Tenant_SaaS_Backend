@@ -16,6 +16,12 @@ public interface TenantUserRepository extends JpaRepository<TenantUser, UUID> {
     @Query("select u from TenantUser u where lower(u.email) = lower(:email)")
     Optional<TenantUser> findByEmailIgnoringCase(@Param("email") String email);
 
+    /** With roles and permissions, so it can be used after the session is closed. */
+    @Query("""
+            select u from TenantUser u left join fetch u.roles r left join fetch r.permissions where u.id = :id
+            """)
+    Optional<TenantUser> findWithPermissionsById(@Param("id") UUID id);
+
     @Query("select count(u) > 0 from TenantUser u where lower(u.email) = lower(:email)")
     boolean existsByEmailIgnoringCase(@Param("email") String email);
 

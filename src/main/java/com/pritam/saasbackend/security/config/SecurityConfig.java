@@ -1,5 +1,11 @@
 package com.pritam.saasbackend.security.config;
 
+import com.pritam.saasbackend.common.api.ErrorResponseWriter;
+import com.pritam.saasbackend.security.tenant.TenantJwtAuthenticationFilter;
+import com.pritam.saasbackend.tenant.application.TenantRegistry;
+import com.pritam.saasbackend.tenantuser.application.TenantUserAccess;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import com.pritam.saasbackend.platformuser.persistence.PlatformUserRepository;
 import com.pritam.saasbackend.security.jwt.JwtAccessDeniedHandler;
 import com.pritam.saasbackend.security.jwt.JwtAuthenticationEntryPoint;
@@ -20,7 +26,8 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * One chain per realm, plus a deny-all fallback (spec 8.3).
  * <ul>
  *   <li>{@code /platform/**}: platform tokens only; everything except login needs {@code ROLE_SUPER_ADMIN}.</li>
- *   <li>{@code /t/**}: tenant chain, added in Phase 5.</li>
+ *   <li>{@code /t/**}: tenant tokens only; everything except login needs a logged-in tenant user.
+ *       What that user may do is decided per endpoint with {@code @PreAuthorize}.</li>
  *   <li>{@code /auth/refresh}: public for both realms; the refresh token is the credential.</li>
  *   <li>Anything else: denied, so a new endpoint is never public by accident.</li>
  * </ul>
@@ -58,6 +65,34 @@ public class SecurityConfig {
                         .anyRequest().hasRole("SUPER_ADMIN")
                 )
                 .addFilterBefore(platformJwtFilter, UsernamePasswordAuthenticationFilter.class);
+
+        return http.build();
+    }
+
+    @Bean
+    @Order(2)
+    public SecurityFilterChain tenantSecurityFilterChain(
+            HttpSecurity http,
+            JwtService jwtService,
+            TenantRegistry tenantRegistry,
+            TenantUserAccess tenantUserAccess,
+            ErrorResponseWriter errorResponseWriter
+    ) throws Exception {
+
+        RequestMatcher login =
+                PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/t/{tenantSlug}/auth/login");
+
+        // Created here, not as a bean, for the same reason as the platform filter.
+        TenantJwtAuthenticationFilter tenantJwtFilter = new TenantJwtAuthenticationFilter(
+                jwtService, tenantRegistry, tenantUserAccess, authenticationEntryPoint, errorResponseWriter, login);
+
+        statelessApi(http)
+                .securityMatcher("/t/**")
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(login).permitAll()
+                        .anyRequest().authenticated()
+                )
+                .addFilterBefore(tenantJwtFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }
