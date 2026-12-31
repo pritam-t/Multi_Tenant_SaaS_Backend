@@ -1,61 +1,112 @@
 package com.pritam.saasbackend.tenant.application;
 
-import com.pritam.saasbackend.tenant.api.dto.CreateTenantRequest;
+import com.pritam.saasbackend.audit.application.AuditService;
+import com.pritam.saasbackend.audit.domain.AuditAction;
+import com.pritam.saasbackend.common.api.ApiException;
+import com.pritam.saasbackend.common.api.ErrorCode;
+import com.pritam.saasbackend.common.api.PageResponse;
+import com.pritam.saasbackend.security.Actor;
 import com.pritam.saasbackend.tenant.api.dto.TenantResponse;
+import com.pritam.saasbackend.tenant.api.dto.UpdateTenantRequest;
 import com.pritam.saasbackend.tenant.domain.Tenant;
 import com.pritam.saasbackend.tenant.domain.TenantStatus;
+import com.pritam.saasbackend.tenant.migration.TenantSchemaMigrator;
 import com.pritam.saasbackend.tenant.persistence.TenantRepository;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.OffsetDateTime;
+import java.util.Map;
 import java.util.UUID;
 
+/** Platform view of the tenant registry: list, read, rename, suspend and activate. */
 @Service
 public class TenantService {
 
-    private final TenantRepository tenantRepository;
+    private static final String TARGET = "TENANT";
 
-    public TenantService(TenantRepository tenantRepository) {
+    private final TenantRepository tenantRepository;
+    private final TenantRegistry tenantRegistry;
+    private final TenantSchemaMigrator schemaMigrator;
+    private final AuditService auditService;
+    private final TransactionTemplate transactionTemplate;
+
+    public TenantService(
+            TenantRepository tenantRepository,
+            TenantRegistry tenantRegistry,
+            TenantSchemaMigrator schemaMigrator,
+            AuditService auditService,
+            TransactionTemplate transactionTemplate
+    ) {
         this.tenantRepository = tenantRepository;
+        this.tenantRegistry = tenantRegistry;
+        this.schemaMigrator = schemaMigrator;
+        this.auditService = auditService;
+        this.transactionTemplate = transactionTemplate;
     }
 
-    @Transactional
-    public TenantResponse createTenant(CreateTenantRequest request) {
+    public PageResponse<TenantResponse> list(int page, int size) {
+        Sort newestFirst = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id"));
+        return PageResponse.of(tenantRepository.findAll(PageRequest.of(page, size, newestFirst))
+                .map(TenantResponse::of));
+    }
 
-        if (tenantRepository.existsBySlug(request.slug())) {
-            throw new IllegalArgumentException(
-                    "Tenant with slug already exists: " + request.slug()
-            );
+    public TenantResponse get(UUID tenantId) {
+        return TenantResponse.of(find(tenantId));
+    }
+
+    public TenantResponse update(Actor actor, UUID tenantId, UpdateTenantRequest request) {
+        Tenant before = find(tenantId);
+        if (request.status() == TenantStatus.ACTIVE && before.getStatus() == TenantStatus.SUSPENDED) {
+            // Startup skips suspended tenants, so catch up on migrations before letting anyone in.
+            schemaMigrator.migrate(before.getSchemaName());
         }
+        try {
+            return transactionTemplate.execute(status -> {
+                Tenant tenant = tenantRepository.findByIdForUpdate(tenantId).orElseThrow(TenantService::notFound);
+                rename(actor, tenant, request.name());
+                changeStatus(actor, tenant, request.status());
+                return TenantResponse.of(tenant);
+            });
+        } finally {
+            tenantRegistry.evict(tenantId);
+        }
+    }
 
-        UUID tenantId = UUID.randomUUID();
+    private void rename(Actor actor, Tenant tenant, String newName) {
+        if (newName == null || newName.strip().equals(tenant.getName())) {
+            return;
+        }
+        String oldName = tenant.getName();
+        tenant.rename(newName.strip());
+        auditService.record(actor.event(AuditAction.TENANT_UPDATED, tenant.getId(), TARGET, tenant.getId(),
+                Map.of("oldName", oldName, "newName", tenant.getName())));
+    }
 
-        String schemaName =
-                "tenant_" + tenantId.toString().replace("-", "");
+    /** Only ACTIVE and SUSPENDED can be set by hand; the other states belong to provisioning and migration. */
+    private void changeStatus(Actor actor, Tenant tenant, TenantStatus newStatus) {
+        if (newStatus == null || newStatus == tenant.getStatus()) {
+            return;
+        }
+        AuditAction action;
+        if (tenant.getStatus() == TenantStatus.ACTIVE && newStatus == TenantStatus.SUSPENDED) {
+            action = AuditAction.TENANT_SUSPENDED;
+        } else if (tenant.getStatus() == TenantStatus.SUSPENDED && newStatus == TenantStatus.ACTIVE) {
+            action = AuditAction.TENANT_ACTIVATED;
+        } else {
+            throw new ApiException(ErrorCode.TENANT_STATE_CONFLICT,
+                    "A tenant that is " + tenant.getStatus() + " cannot be set to " + newStatus);
+        }
+        tenant.changeStatus(newStatus);
+        auditService.record(actor.event(action, tenant.getId(), TARGET, tenant.getId(), null));
+    }
 
-        OffsetDateTime now = OffsetDateTime.now();
+    private Tenant find(UUID tenantId) {
+        return tenantRepository.findById(tenantId).orElseThrow(TenantService::notFound);
+    }
 
-        Tenant tenant = new Tenant(
-                tenantId,
-                request.name(),
-                request.slug(),
-                schemaName,
-                TenantStatus.ACTIVE,
-                now,
-                now
-        );
-
-        Tenant savedTenant =
-                tenantRepository.save(tenant);
-
-        return new TenantResponse(
-                savedTenant.getId(),
-                savedTenant.getName(),
-                savedTenant.getSlug(),
-                savedTenant.getStatus(),
-                savedTenant.getCreatedAt(),
-                savedTenant.getUpdatedAt()
-        );
+    private static ApiException notFound() {
+        return new ApiException(ErrorCode.NOT_FOUND, "Tenant not found");
     }
 }

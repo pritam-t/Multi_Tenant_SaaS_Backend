@@ -6,7 +6,7 @@ import com.pritam.saasbackend.audit.domain.ActorType;
 import com.pritam.saasbackend.audit.domain.AuditAction;
 import com.pritam.saasbackend.common.api.ApiException;
 import com.pritam.saasbackend.common.api.ErrorCode;
-import com.pritam.saasbackend.platformuser.application.PlatformUserService;
+import com.pritam.saasbackend.common.validation.Emails;
 import com.pritam.saasbackend.platformuser.domain.PlatformUser;
 import com.pritam.saasbackend.platformuser.domain.PlatformUserStatus;
 import com.pritam.saasbackend.platformuser.persistence.PlatformUserRepository;
@@ -48,7 +48,7 @@ public class PlatformAuthService {
     }
 
     public TokenResponse login(PlatformLoginRequest request) {
-        String email = PlatformUserService.normalizeEmail(request.email());
+        String email = Emails.normalize(request.email());
         PlatformUser user = platformUserRepository.findByEmailIgnoringCase(email).orElse(null);
 
         boolean passwordMatches =

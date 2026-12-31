@@ -89,7 +89,8 @@ class FlywaySchemaIntegrationTest {
                         tuple("schema_name", "character varying", 100, "NO"),
                         tuple("status", "character varying", 30, "NO"),
                         tuple("created_at", "timestamp with time zone", null, "NO"),
-                        tuple("updated_at", "timestamp with time zone", null, "NO"));
+                        tuple("updated_at", "timestamp with time zone", null, "NO"),
+                        tuple("last_error", "character varying", 500, "YES"));
     }
 
     @Test
@@ -103,7 +104,8 @@ class FlywaySchemaIntegrationTest {
                 """, String.class);
 
         assertThat(uniqueConstraints)
-                .containsExactly("uk_tenants_name", "uk_tenants_schema_name", "uk_tenants_slug");
+                .as("the display name may repeat; the slug is the identifier")
+                .containsExactly("uk_tenants_schema_name", "uk_tenants_slug");
     }
 
     @Test

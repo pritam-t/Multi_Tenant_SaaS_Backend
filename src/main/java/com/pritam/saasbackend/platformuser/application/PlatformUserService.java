@@ -1,5 +1,6 @@
 package com.pritam.saasbackend.platformuser.application;
 
+import com.pritam.saasbackend.common.validation.Emails;
 import com.pritam.saasbackend.platformuser.domain.PlatformRole;
 import com.pritam.saasbackend.platformuser.domain.PlatformUser;
 import com.pritam.saasbackend.platformuser.domain.PlatformUserStatus;
@@ -9,7 +10,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
-import java.util.Locale;
 import java.util.UUID;
 
 @Service
@@ -26,17 +26,12 @@ public class PlatformUserService {
         this.passwordEncoder = passwordEncoder;
     }
 
-    /** Emails are stored trimmed and lower-cased; uniqueness ignores case (V5 index). */
-    public static String normalizeEmail(String email) {
-        return email == null ? null : email.strip().toLowerCase(Locale.ROOT);
-    }
-
     @Transactional
     public PlatformUser createUser(
             String rawEmail,
             String rawPassword
     ) {
-        String email = normalizeEmail(rawEmail);
+        String email = Emails.normalize(rawEmail);
 
         if (platformUserRepository.existsByEmailIgnoringCase(email)) {
             throw new IllegalArgumentException(
