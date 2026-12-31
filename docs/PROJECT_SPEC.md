@@ -442,7 +442,7 @@ The owner's original 5-week blueprint planned a different stack and scope. The c
 
 Standard error body: `{ timestamp, status, code, message, path, fieldErrors[] }`, produced by a single `@RestControllerAdvice`. Use DTOs with bean validation; never expose entities.
 
-Implemented in Phase 2: `common.api.ApiError`, `ErrorCode` (the code list and statuses), `ApiException`, `GlobalExceptionHandler`, and `ErrorResponseWriter` for filter-level errors. Conventions: `.claude/rules/api-conventions.md`.
+Implemented in Phase 2: `common.api.ApiError`, `ErrorCode` (the code list and statuses), `ApiException`, `GlobalExceptionHandler`, and `ErrorResponseWriter` for filter-level errors.
 
 **Platform (`/platform/**`, SUPER_ADMIN)**
 
